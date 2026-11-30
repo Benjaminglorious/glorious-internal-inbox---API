@@ -72,6 +72,7 @@ async function main(): Promise<number> {
     const clearMod = require("../db/clear-demo") as typeof import("../db/clear-demo");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const assignMod = require("../services/assign") as typeof import("../services/assign");
+    assignMod.setAutoAssignClock(() => assignMod.autoAssignNow(-1000));
     const appDb = dbMod.db;
 
     check("未設定 DATABASE_URL 時用 SQLite", dbMod.usingPostgres === false);

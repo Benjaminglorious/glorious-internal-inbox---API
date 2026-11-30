@@ -159,7 +159,7 @@ export function loadStaffSlaOverview(now = new Date()): Map<number, StaffSlaOver
       delayCount: Number(row.delay_count) || 0,
       suspendedUntil: until,
       suspendDays: until ? REPLY_SLA_SUSPEND_DAYS : null,
-      poolExcluded: isAutoAssignExcluded(row.username),
+      poolExcluded: isAutoAssignExcluded(row.username, now),
     });
   }
   return map;
@@ -201,7 +201,7 @@ export function ownSlaStatus(staffId: number, now = new Date()): OwnSlaStatus {
   if (!row) return empty;
   const stamp = formatUtcTimestamp(now);
   const active =
-    !isAutoAssignExcluded(row.username) &&
+    !isAutoAssignExcluded(row.username, now) &&
     row.suspended_until != null &&
     row.suspended_until > stamp;
   const suspendDays: 3 | null = active ? REPLY_SLA_SUSPEND_DAYS : null;
@@ -770,7 +770,7 @@ function settleOne(caseId: number, now: Date, allowDelay: boolean): "met" | "del
       const count = (existing ? Number(existing.delay_count) : 0) + 1;
       const started = existing ? Number(existing.suspensions_started) || 0 : 0;
       assigneeCount = count;
-      if (isAutoAssignExcluded(staff.username)) {
+      if (isAutoAssignExcluded(staff.username, now)) {
         upsertStaffState(staff.id, count, null, null, started, stamp);
       } else if (count >= REPLY_SLA_STRIKES) {
         const until = formatUtcTimestamp(new Date(now.getTime() + REPLY_SLA_SUSPEND_MS));

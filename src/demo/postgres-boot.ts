@@ -43,6 +43,7 @@ async function main(): Promise<number> {
   const wa = require("../services/whatsapp") as typeof import("../services/whatsapp");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const assignMod = require("../services/assign") as typeof import("../services/assign");
+  assignMod.setAutoAssignClock(() => assignMod.autoAssignNow(-1000));
   const appDb = dbMod.db;
   const failures: string[] = [];
   const check = (label: string, cond: boolean, detail?: string): void => {
