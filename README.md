@@ -101,9 +101,9 @@ Glorious2026!
 |------|------|------|
 | Tony Chan | `tony` | 管理員 |
 | Eddie Lau | `eddie` | 管理員 |
-| Benjamin | `benjamin` | 管理員（同 Tony：唔參與公司線自動派單） |
-| Vivian | `vivian` | 管理員（同 Tony、Benjamin：唔參與公司線自動派單） |
-| Raymond Chan | `raymond` | 管理員（同 Benjamin：唔參與公司線自動派單） |
+| Benjamin | `benjamin` | 管理員。2026-12-01 00:00（香港時間）起參與公司線自動派單，按 staff id 排喺 Jason 後面；呢刻之前唔參與。唔會降做同事 |
+| Vivian | `vivian` | 管理員（同 Tony：唔參與公司線自動派單） |
+| Raymond Chan | `raymond` | 管理員（同 Tony：唔參與公司線自動派單） |
 | Ken Kan | `ken` | 同事（參與公司線自動派單，排喺 Jason 後面，同其他新同事按 staff id） |
 | Wing Cheng | `wing` | 同事 |
 | Jason Cheng | `jason` | 同事 |
@@ -124,7 +124,7 @@ Glorious2026!
 
 未派嘅留言只係管理員睇到。網頁（`/`、`/comments/:id`、回覆同狀態表單）同 JSON API（列表、詳情、回覆、改狀態、`/api/comments/updates`）用同一套規則。在職同事唔可以靠輪詢或者推送睇到其他人嘅留言內容。
 
-煙霧測試：`npm run demo:staff-visibility`、`npm run demo:change-password`、`npm run demo:staff-time`
+煙霧測試：`npm run demo:staff-visibility`、`npm run demo:benjamin-company-line`、`npm run demo:change-password`、`npm run demo:staff-time`
 
 ## 功能
 
@@ -433,7 +433,7 @@ Seed 會寫入公司總機：
 `routeWhatsAppInbound({ toPhone, fromPhone, body, externalId })`（`src/services/whatsapp.ts`）：
 
 1. **同事個人號**（`kind = staff` 而且啟用）→ 該對話／留言自動派畀綁定嘅同事。
-2. **公司總機 `85221740001`** → 按固定輪流派畀下一位在職同事：**Eddie → Wing → Jason → 其餘在職同事（按 staff id，排喺 Jason 後面）**。唔會計未完成（open + in_progress）數量。游標存在 `auto_assign_state`，重啟同多個 instance 都沿用上一位。**Tony、Benjamin、Vivian、Raymond 唔參與自動派單**（管理員仍然可以人手改派畀佢哋）。Ken 會參與，排喺 Jason 後面。Eddie 都係管理員，但仍然參與。Raymond 都係管理員，但唔參與。如果上一位已停用、被排除或不存在，就由次序入面下一位仍然符合資格嘅同事接。未有游標時由 Eddie（或第一位符合資格嘅同事）開始。
+2. **公司總機 `85221740001`** → 按固定輪流派畀下一位在職同事：**Eddie → Wing → Jason → 其餘在職同事（按 staff id，排喺 Jason 後面）**。唔會計未完成（open + in_progress）數量。游標存在 `auto_assign_state`，重啟同多個 instance 都沿用上一位。**Tony、Vivian、Raymond 唔參與自動派單**（管理員仍然可以人手改派畀佢哋）。**Benjamin 由 2026-12-01 00:00（香港時間）起參與**，唔入 Eddie／Wing／Jason 優先名單，按 staff id 排喺 Jason 後面，而且仍然係管理員；呢刻之前唔參與。全新庫同正式庫形狀都係 Benjamin 的 staff id 早過 Ken，所以加入之後係 Jason 之後、Ken 之前。Ken 會參與，排喺 Jason 後面。Eddie 都係管理員，但仍然參與。Raymond 都係管理員，但唔參與。如果上一位已停用、被排除或不存在，就由次序入面下一位仍然符合資格嘅同事接。未有游標時由 Eddie（或第一位符合資格嘅同事）開始。
 3. **未知或已停用號碼** → 仍然入庫（來源 `whatsapp`、狀態未處理），但**未派單**，並喺伺服器 log 記一筆。綁定同事已停用時同樣未派。
 
 有 `external_id` 時用佢做冪等鍵（webhook 重試唔會開新留言，亦唔會改走公司總機已派嘅同事）。冇 `external_id` 時，同一對「收件線路 + 寄件人」合成一條對話，新內容會附加。
@@ -575,7 +575,7 @@ Verify token = `WEBHOOK_VERIFY_TOKEN`。
 
 本地預設 SQLite（`better-sqlite3`），檔案喺 `data/inbox.db`（已加入 `.gitignore`）。設定 `DATABASE_URL` 或 `POSTGRES_URL` 就改用 PostgreSQL（`pg`，參數化查詢）。正式環境用 Render Postgres，見上面「Render」。兩種庫都係開機時對齊 schema。
 
-派單規則（seed／未指派留言／公司 WhatsApp 總機／網站留言）：**固定輪流，唔計未完成數**。次序係 **Eddie → Wing → Jason → 其餘 `active=1` 同事（按 staff id，排喺 Jason 後面）**。上一位寫入 `auto_assign_state`（`last_staff_id`、`last_username`）。**Tony（`username=tony`）、Benjamin（`username=benjamin`）、Vivian（`username=vivian`）、Raymond Chan（`username=raymond`）唔參與自動派單**，即使在職。Ken Kan（`username=ken`）係同事，會參與。排除係用戶名名單，唔係所有管理員（Eddie 仍然參與）。收藏（`active=0`）唔會被派單，亦登入唔到。優先名單係 `eddie`、`wing`、`jason`；Ken 同其他在職同事排喺 Jason 後面（按 staff id）。管理員可以人手改派，包括派畀 Tony、Benjamin、Vivian、Raymond 同 Ken。`npm run seed` 會清走輪流游標，再由 Eddie 開始派示範留言。
+派單規則（seed／未指派留言／公司 WhatsApp 總機／網站留言）：**固定輪流，唔計未完成數**。次序係 **Eddie → Wing → Jason → 其餘 `active=1` 同事（按 staff id，排喺 Jason 後面）**。上一位寫入 `auto_assign_state`（`last_staff_id`、`last_username`）。**Tony（`username=tony`）、Vivian（`username=vivian`）、Raymond Chan（`username=raymond`）唔參與自動派單**，即使在職。**Benjamin（`username=benjamin`）由 2026-12-01 00:00:00 Asia/Hong_Kong 起參與**，之前唔參與；參與之後仍然係管理員，次序按 staff id（正式庫 id 14，早過 Ken，所以排喺 Jason 之後、Ken 之前）。Ken Kan（`username=ken`）係同事，會參與。排除係用戶名名單，唔係所有管理員（Eddie 仍然參與）。收藏（`active=0`）唔會被派單，亦登入唔到。優先名單係 `eddie`、`wing`、`jason`；Ken、Benjamin（截止之後）同其他在職同事排喺 Jason 後面（按 staff id）。管理員可以人手改派，包括派畀 Tony、Benjamin、Vivian、Raymond 同 Ken。`npm run seed` 會清走輪流游標，再由 Eddie 開始派示範留言。
 
 如果資料庫係舊版本（未有 `whatsapp`、未有 `instagram`，或者未有 `intake_kind`／`origin_site`），啟動時會自動重建 `comments` 表。原有留言 id、內容同負責人都保留。舊嘅網站留言會標成 `site_comment`；舊嘅 WhatsApp 會標成 `whatsapp_click`，`origin_site` 留空（直接 WhatsApp）。
 
@@ -784,7 +784,7 @@ click-to-chat 仍然可以人手開 WhatsApp 網頁。
 
 同事仍然只撳現有 **回覆**／**發送回覆**。成功就由 `gloriousinformation@gmail.com` 寄畀客戶，`In-Reply-To` 對住客戶最新一封，主旨 `Re:` 原來主旨。未設定密碼或 OAuth 時，回覆標 `failed`，原因寫喺畫面上，唔會當已經寄出。
 
-同一客戶電郵地址，未完成（未處理或處理中）只得一個收件箱 ID。狀態係已完成之後，下一封先至開新 ID。新對話用公司線輪流派單：**Eddie → Wing → Jason → 其餘在職同事（按 staff id）**。Tony、Benjamin、Vivian、Raymond 唔參與。電郵都用同一條公司線輪流。
+同一客戶電郵地址，未完成（未處理或處理中）只得一個收件箱 ID。狀態係已完成之後，下一封先至開新 ID。新對話用公司線輪流派單：**Eddie → Wing → Jason → 其餘在職同事（按 staff id）**。Tony、Vivian、Raymond 唔參與。Benjamin 由 2026-12-01 00:00（香港時間）起按 staff id 參與，之前唔參與。電郵都用同一條公司線輪流。
 
 列表「內容」仍然係客戶最新一句，唔係同事回覆。時間顯示香港時間。電郵入面嘅相片同 MP4 影片會用現有媒體播放；其他附件（例如 PDF）只會喺正文註明未收入，唔會另做一套媒體庫。
 

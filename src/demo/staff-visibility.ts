@@ -71,6 +71,8 @@ async function main(): Promise<number> {
     const commentsApi = require("../services/comments") as typeof import("../services/comments");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const assignApi = require("../services/assign") as typeof import("../services/assign");
+    // 呢份示範鎖住 2026-12-01 之前，繼續確認今日輪流同排除。截止之後見 demo:benjamin-company-line。
+    assignApi.setAutoAssignClock(() => assignApi.autoAssignNow(-1000));
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const pushApi = require("../services/push") as typeof import("../services/push");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -324,10 +326,13 @@ async function main(): Promise<number> {
     const linesPage = await fetch(`${base}/whatsapp-lines`, { headers: { cookie: tonyLogin.cookie } });
     const linesHtml = await linesPage.text();
     check(
-      "WhatsApp 線路頁寫明 Tony、Benjamin、Vivian、Raymond 唔參與自動派單，Ken 會參與",
+      "WhatsApp 線路頁寫明 Tony、Vivian、Raymond 唔參與，Benjamin 由 2026-12-01 起參與，Ken 會參與",
       linesPage.status === 200 &&
-        linesHtml.includes("Tony、Benjamin、Vivian、Raymond 唔參與自動派單") &&
+        linesHtml.includes("Tony、Vivian、Raymond 唔參與自動派單") &&
+        linesHtml.includes("Benjamin 由 2026-12-01 00:00（香港時間）起參與") &&
+        linesHtml.includes("呢刻之前唔參與") &&
         linesHtml.includes("Ken 會參與") &&
+        !linesHtml.includes("Tony、Benjamin、Vivian、Raymond 唔參與自動派單") &&
         !linesHtml.includes("Tony、Benjamin、Vivian、Ken 唔參與自動派單") &&
         linesHtml.includes("Eddie → Wing → Jason")
     );

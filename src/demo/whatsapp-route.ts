@@ -724,7 +724,10 @@ async function checkLiveWhatsAppWebhook(appDb: Database.Database): Promise<void>
  */
 function checkSequentialRotation(appDb: Database.Database): void {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { pickNextAutoAssignStaffId } = require("../services/assign") as typeof import("../services/assign");
+  const assignApi = require("../services/assign") as typeof import("../services/assign");
+  const { pickNextAutoAssignStaffId } = assignApi;
+  // 鎖喺 2026-12-01 之前，呢段繼續確認 Benjamin 未加入時的次序。
+  assignApi.setAutoAssignClock(() => assignApi.autoAssignNow(-1000));
   const probe = appDb.transaction(() => {
     appDb.prepare(`UPDATE staff SET active = 0`).run();
     appDb.prepare(`DELETE FROM auto_assign_state`).run();
@@ -838,6 +841,8 @@ function checkSequentialRotation(appDb: Database.Database): void {
       message === "__rollback_priority__",
       message === "__rollback_priority__" ? undefined : message
     );
+  } finally {
+    assignApi.setAutoAssignClock(null);
   }
 }
 

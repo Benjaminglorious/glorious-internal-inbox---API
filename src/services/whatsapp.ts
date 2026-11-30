@@ -564,7 +564,7 @@ function rememberReferralPost(
  * 將一則打去某條 WhatsApp 線路嘅訊息入庫並派單。
  *
  * - 同事個人線路 → 派畀綁定同事
- * - 公司總機 → pickNextAutoAssignStaffId（輪流：Eddie → Wing → Jason → 其餘按 staff id；唔計未完成數。Tony、Benjamin、Vivian、Raymond 唔參與。Ken 會參與）
+ * - 公司總機 → pickNextAutoAssignStaffId（輪流：Eddie → Wing → Jason → 其餘按 staff id；唔計未完成數。Tony、Vivian、Raymond 唔參與。Benjamin 由 2026-12-01 00:00 香港時間起按 staff id 參與。Ken 會參與）
  * - 公司總機如果 referral 係指定帖文／Reel，就派畀對照同事，唔經輪流，亦唔睇逾時暫停。同事個人線路仍然派畀綁定同事。
  * - 未知／已停用線路 → 入庫為未派，並寫 log
  *

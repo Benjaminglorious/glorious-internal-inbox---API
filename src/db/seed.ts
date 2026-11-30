@@ -19,8 +19,10 @@ export const DEMO_PASSWORD = "Glorious2026!";
  * 可登入：五位管理員（eddie、tony、benjamin、vivian、raymond）+ 三位在職同事（wing、jason、ken）。
  * 全新資料庫插入次序係 eddie → wing → jason → tony → benjamin → vivian → ken → raymond，只影響 staff.id。
  * 登入係對住儲低嘅用戶名精確比對。同事用戶名一律儲小寫；已有「Raymond」會對齊做 raymond，同 Benjamin 一樣。
- * 自動派單唔包括 tony、benjamin、vivian、raymond（見 assign.ts 用戶名名單，唔係因為 is_admin）。
+ * 自動派單唔包括 tony、vivian、raymond（見 assign.ts 用戶名名單，唔係因為 is_admin）。
+ * benjamin 只係 2026-12-01 00:00（香港時間）之前唔參與；正正呢一刻起按 staff.id 加入 Jason 後面的輪流，is_admin 維持 1。
  * 輪流次序：Eddie → Wing → Jason → 其餘在職同事（按 staff.id，Ken 排喺 Jason 後面）。唔計未完成數。
+ * 全新庫 Benjamin 的 staff.id 早過 Ken，所以加入之後 Benjamin 排喺 Ken 之前。唔好把 Ken 寫入優先名單。
  * Eddie 都係管理員，但仍然參與自動派單。Raymond Chan 係管理員，唔參與自動派單。Ken 係同事（is_admin=0），會參與自動派單。
  * 舊種子收藏同事（kaixin、ming、mei、ho、yan、chun、sze、kit、yuki）唔再寫入。
  * 已有庫如果呢啲人仲喺 staff.id 5–13，啟動時會刪走（見 removeRetiredStaffById）。

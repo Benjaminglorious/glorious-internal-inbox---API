@@ -10,7 +10,8 @@ import { formatUtcTimestamp } from "./reply-sla-clock";
  * Tony 要求留言、Messenger、Instagram 私訊、同埋帶住呢條 Reel referral 嘅 WhatsApp，全部派畀 Ken Kan（username=ken）。
  * Ken 即使因為回覆逾時而暫停自動派單，呢條 Reel 仍然派畀佢。呢度唔讀、唔寫 staff_reply_sla，所以暫停時間同累積次數都唔會被倒退或清走。
  * 指定派單亦唔會呼叫輪流，所以 auto_assign_state 游標唔會因為呢啲對話而推進。
- * Tony、Benjamin、Vivian、Raymond 仍然唔參與公司輪流；呢條對照只會派畀表入面嘅用戶名，唔會改派畀管理員。
+ * 呢條對照只會派畀表入面嘅用戶名，唔會改派畀管理員，亦唔會因為 Benjamin 於 2026-12-01 起加入公司輪流而改派。
+ * Tony、Vivian、Raymond 仍然唔參與公司輪流。Benjamin 只係 2026-12-01 00:00（香港時間）之前唔參與。
  */
 export interface PinnedSourceAssignment {
   /** app_boot_once 的 key。改咗就會喺下次啟動再改派一次未完成的對應對話。 */

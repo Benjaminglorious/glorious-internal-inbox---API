@@ -36,6 +36,7 @@
     "demo:clear-fixtures": "tsx src/demo/clear-fixtures.ts",
     "demo:postgres": "tsx src/demo/postgres-boot.ts",
     "demo:email": "tsx src/demo/email-ingest.ts",
+    "demo:benjamin-company-line": "tsx src/demo/benjamin-company-line.ts",
     "demo:linkify": "tsx src/demo/linkify-messages.ts"
   },
   "dependencies": {

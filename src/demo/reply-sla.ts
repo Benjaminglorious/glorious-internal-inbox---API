@@ -201,6 +201,8 @@ async function dbCases(): Promise<void> {
   const passwords = require("../auth/passwords") as typeof import("../auth/passwords");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const assignMod = require("../services/assign") as typeof import("../services/assign");
+  // 暫停同輪流斷言鎖喺 Benjamin 加入之前。截止之後的行為見 demo:benjamin-company-line。
+  assignMod.setAutoAssignClock(() => assignMod.autoAssignNow(-1000));
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const slaMod = require("../services/reply-sla") as typeof import("../services/reply-sla");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1190,9 +1192,9 @@ async function dbCases(): Promise<void> {
     [
       "-e",
       `const fs = require("fs");
-       const { pickNextAutoAssignStaffId } = require("./src/services/assign.ts");
+       const { pickNextAutoAssignStaffId, autoAssignNow } = require("./src/services/assign.ts");
        const { db } = require("./src/db/index.ts");
-       const id = pickNextAutoAssignStaffId();
+       const id = pickNextAutoAssignStaffId(autoAssignNow(-1000));
        const row = id ? db.prepare("SELECT username FROM staff WHERE id = ?").get(id) : null;
        const epoch = db.prepare("SELECT effective_at FROM reply_sla_epoch WHERE id = 1").get();
        const wingState = db.prepare("SELECT suspensions_started AS n FROM staff_reply_sla sla JOIN staff s ON s.id = sla.staff_id WHERE s.username = 'wing'").get();
