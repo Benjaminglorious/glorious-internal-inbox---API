@@ -1387,7 +1387,8 @@ async function dbCases(): Promise<void> {
     );
 
     appDb.prepare(`UPDATE staff_reply_sla SET suspended_until = ? WHERE staff_id = ?`).run(PAST, idOf("wing"));
-    slaMod.scanReplySla(new Date());
+    // 牆鐘過咗 2026-12-01 之後，唔好用真正的現在，否則月份會先被推進，後面的換月斷言會失敗。
+    slaMod.scanReplySla(atHkt("2026-11-30 12:00:00"));
     const afterPage = await fetch(`${base}/staff`, { headers: { cookie: tonyCookie } });
     const afterHtml = await afterPage.text();
     check(

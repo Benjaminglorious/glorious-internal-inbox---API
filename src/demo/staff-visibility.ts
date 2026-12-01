@@ -307,18 +307,73 @@ async function main(): Promise<number> {
       raymondCaseLogin.status === 302 && raymondCaseLogin.location.includes("error") && !raymondCaseLogin.cookie
     );
     check("Ken 可以登入", kenLogin.status === 302 && kenLogin.cookie.includes("connect.sid="));
+    const ben360Id = Number(
+      appDb
+        .prepare(
+          `INSERT INTO comments (
+             source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+           ) VALUES ('facebook', 'vis-360-benjamin', '360客', 'BENJAMIN-360-CS-SECRET', 'open', ?, 'site_comment')`
+        )
+        .run(benjamin.id).lastInsertRowid
+    );
+    const ken360Id = Number(
+      appDb
+        .prepare(
+          `INSERT INTO comments (
+             source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+           ) VALUES ('facebook', 'vis-360-ken', '360客', 'KEN-360-CS-OWN', 'open', ?, 'site_comment')`
+        )
+        .run(ken.id).lastInsertRowid
+    );
     const kenHome = await fetch(`${base}/`, { headers: { cookie: kenLogin.cookie } });
     const kenHomeHtml = await kenHome.text();
     const kenUnassignedPage = await fetch(`${base}/comments/${unassignedId}`, {
       headers: { cookie: kenLogin.cookie },
     });
+    const kenBen360Page = await fetch(`${base}/comments/${ben360Id}`, { headers: { cookie: kenLogin.cookie } });
+    const kenOwn360Page = await fetch(`${base}/comments/${ken360Id}`, { headers: { cookie: kenLogin.cookie } });
     check(
       "網頁：Ken 係同事，頁頂冇管理員，亦見唔到未派",
       kenHome.status === 200 &&
         kenHomeHtml.includes("你只會見到派咗畀你嘅留言") &&
         !kenHomeHtml.includes("· 管理員") &&
         !kenHomeHtml.includes("UNASSIGNED-ONLY-ADMIN") &&
-        kenUnassignedPage.status === 404
+        kenHomeHtml.includes("KEN-360-CS-OWN") &&
+        !kenHomeHtml.includes("BENJAMIN-360-CS-SECRET") &&
+        kenUnassignedPage.status === 404 &&
+        kenBen360Page.status === 404 &&
+        kenOwn360Page.status === 200 &&
+        (await kenOwn360Page.text()).includes("KEN-360-CS-OWN")
+    );
+    const kenHeaders = { cookie: kenLogin.cookie, accept: "application/json" };
+    const kenBenApi = await fetch(`${base}/api/comments/${ben360Id}`, { headers: kenHeaders });
+    const kenOwnApi = await fetch(`${base}/api/comments/${ken360Id}`, { headers: kenHeaders });
+    const kenReplyBen = await fetch(`${base}/api/comments/${ben360Id}/replies`, {
+      method: "POST",
+      headers: { ...kenHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ body: "Ken 唔應該回到 Benjamin 的 360 CS" }),
+    });
+    const benSeesKen = await fetch(`${base}/api/comments/${ken360Id}`, {
+      headers: { cookie: benjaminLogin.cookie, accept: "application/json" },
+    });
+    const wingSeesBen = await fetch(`${base}/api/comments/${ben360Id}`, {
+      headers: { cookie: wingLogin.cookie, accept: "application/json" },
+    });
+    const wingSeesKen = await fetch(`${base}/api/comments/${ken360Id}`, {
+      headers: { cookie: wingLogin.cookie, accept: "application/json" },
+    });
+    const ben360ReplyCount = appDb
+      .prepare(`SELECT COUNT(*) AS n FROM comment_replies WHERE comment_id = ?`)
+      .get(ben360Id) as { n: number };
+    check(
+      "360 CS 分開派：Ken 只可以開同回自己的，睇唔到 Benjamin 的；Wing 兩邊都唔見；Benjamin 係管理員所以見得到 Ken 的",
+      kenBenApi.status === 404 &&
+        kenOwnApi.status === 200 &&
+        kenReplyBen.status === 403 &&
+        ben360ReplyCount.n === 0 &&
+        benSeesKen.status === 200 &&
+        wingSeesBen.status === 404 &&
+        wingSeesKen.status === 404
     );
     check("Eddie 可以登入", eddieLogin.status === 302 && eddieLogin.cookie.includes("connect.sid="));
     check("收藏帳號 archive 登入唔到", archiveLogin.status === 302 && archiveLogin.location.includes("error") && !archiveLogin.cookie);

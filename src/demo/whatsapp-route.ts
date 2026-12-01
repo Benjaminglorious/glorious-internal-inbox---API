@@ -931,6 +931,18 @@ async function checkReferralPostCapture(
       fbRow.meta_post_caption === "CTWA紅色Alphard帖文 — 葵涌可以睇車",
     routedFb?.ok ? `id=${fbRow?.meta_post_id} link=${fbRow?.meta_post_permalink}` : routedFb?.error
   );
+  const alphardAssignee = appDb
+    .prepare(
+      `SELECT s.username AS username
+       FROM comments c JOIN staff s ON s.id = c.assignee_staff_id
+       WHERE c.external_id = 'wamid.FB-POST-CLICK'`
+    )
+    .get() as { username: string } | undefined;
+  check(
+    "其他 fb.me 短連結唔當 360 CS，仍然公司輪流",
+    alphardAssignee?.username === "loaded" || alphardAssignee?.username === "free",
+    alphardAssignee?.username ?? "unassigned"
+  );
 
   const retryBare = wa.routeWhatsAppInbound({
     toPhone: COMPANY_WHATSAPP_PHONE,
@@ -1293,6 +1305,125 @@ async function checkReferralPostCapture(
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const assignApi = require("../services/assign") as typeof import("../services/assign");
+  const mainBefore = appDb
+    .prepare(`SELECT last_staff_id, last_username, version FROM auto_assign_state WHERE id = 1`)
+    .get() as { last_staff_id: number | null; last_username: string | null; version: number } | undefined;
+  assignApi.setAutoAssignClock(() => assignApi.autoAssignNow(-1000));
+  try {
+    const probe = appDb.transaction(() => {
+      appDb
+        .prepare(
+          `INSERT INTO staff (username, display_name, password_hash, is_admin, active)
+           VALUES ('benjamin', 'Benjamin', 'x', 1, 1), ('ken', 'Ken Kan', 'x', 0, 1)`
+        )
+        .run();
+      const idOf = (username: string) =>
+        (appDb.prepare(`SELECT id FROM staff WHERE username = ?`).get(username) as { id: number }).id;
+      const benjaminId = idOf("benjamin");
+      const kenId = idOf("ken");
+      const personalId = Number(
+        appDb
+          .prepare(
+            `INSERT INTO staff (username, display_name, password_hash, is_admin, active)
+             VALUES ('wing360', 'Wing 360', 'x', 0, 1)`
+          )
+          .run().lastInsertRowid
+      );
+      appDb
+        .prepare(
+          `INSERT INTO whatsapp_lines (phone_e164, display_label, kind, staff_id, is_active)
+           VALUES ('85262220002', '360 私人', 'staff', ?, 1)`
+        )
+        .run(personalId);
+      const shortOnly = wa.routeWhatsAppInbound({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85296660001",
+        body: "短連結入嚟",
+        externalId: "wamid.CS360-SHORT",
+        metaPostPermalink: "https://fb.me/4qUBixkb2",
+        originSite: "facebook",
+      });
+      const adOnly = wa.routeWhatsAppInbound({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85296660002",
+        body: "只有廣告編號",
+        externalId: "wamid.CS360-AD",
+        metaPostId: "120248960422070289",
+        originSite: "facebook",
+      });
+      const asked = wa.routeWhatsAppInbound({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85296660003",
+        body: "360 CS 幾多錢",
+        externalId: "wamid.CS360-TEXT",
+        metaPostPermalink: "https://fb.me/glorious-alphard",
+        metaPostId: "1111111111_2222222222",
+      });
+      const bare = wa.routeWhatsAppInbound({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85296660004",
+        body: "想問 360",
+        externalId: "wamid.CS360-BARE",
+      });
+      const personal = wa.routeWhatsAppInbound({
+        toPhone: "85262220002",
+        fromPhone: "85296660005",
+        body: "360 Challenge Stradale 價錢",
+        externalId: "wamid.CS360-PERSONAL",
+        metaPostPermalink: "https://fb.me/4qUBixkb2",
+        metaPostId: "120248960422070289",
+      });
+      const mainAfter = appDb
+        .prepare(`SELECT last_staff_id, last_username, version FROM auto_assign_state WHERE id = 1`)
+        .get() as { last_staff_id: number | null; last_username: string | null; version: number };
+      const pairAfter = appDb
+        .prepare(`SELECT last_username, version FROM cs360_assign_state WHERE id = 1`)
+        .get() as { last_username: string; version: number } | undefined;
+      if (!shortOnly.ok || shortOnly.assigneeStaffId !== benjaminId) {
+        throw new Error(`短連結應派 Benjamin，實際 ${shortOnly.ok ? shortOnly.assigneeStaffId : shortOnly.error}`);
+      }
+      if (!adOnly.ok || adOnly.assigneeStaffId !== kenId) {
+        throw new Error(`CTWA source_id 應派 Ken，實際 ${adOnly.ok ? adOnly.assigneeStaffId : adOnly.error}`);
+      }
+      if (!asked.ok || asked.assigneeStaffId !== benjaminId) {
+        throw new Error(`360 CS 句子應派 Benjamin，實際 ${asked.ok ? asked.assigneeStaffId : asked.error}`);
+      }
+      if (!bare.ok || bare.assigneeStaffId == null) {
+        throw new Error(`光是 360 應該公司輪流，實際 ${bare.ok ? bare.assigneeStaffId : bare.error}`);
+      }
+      if (!personal.ok || personal.assigneeStaffId !== personalId) {
+        throw new Error(`個人線 360 CS 應留喺綁定同事，實際 ${personal.ok ? personal.assigneeStaffId : personal.error}`);
+      }
+      if (
+        mainAfter.version !== (mainBefore?.version ?? 0) + 1 ||
+        mainAfter.last_staff_id === benjaminId
+      ) {
+        throw new Error(
+          `公司游標只應因光是 360 推進一格，之前 ${mainBefore?.version}，之後 ${mainAfter.version}/${mainAfter.last_staff_id}`
+        );
+      }
+      if (pairAfter?.last_username !== "benjamin" || pairAfter.version !== 3) {
+        throw new Error(`配對游標應停喺 Benjamin 第 3 下，實際 ${pairAfter?.last_username}/${pairAfter?.version}`);
+      }
+      throw new Error("__rollback_360_cs__");
+    });
+    try {
+      probe();
+      check("WhatsApp 360 CS 短連結、CTWA 同句子入配對，而且回滾", false, "transaction 冇回滾");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      check(
+        "WhatsApp：fb.me/4qUBixkb2、CTWA source_id 同 360 CS 句子只入 Benjamin／Ken，個人線同光是 360 唔入配對，公司游標唔會被 360 CS 推進",
+        message === "__rollback_360_cs__",
+        message === "__rollback_360_cs__" ? undefined : message
+      );
+    }
+  } finally {
+    assignApi.setAutoAssignClock(null);
   }
 }
 
