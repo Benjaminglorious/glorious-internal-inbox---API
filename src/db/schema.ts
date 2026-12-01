@@ -212,6 +212,15 @@ CREATE TABLE IF NOT EXISTS auto_assign_state (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 360 CS 分開派游標。只得一行，只會係 Benjamin 或 Ken。唔好用 auto_assign_state。
+CREATE TABLE IF NOT EXISTS cs360_assign_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  last_staff_id INTEGER,
+  last_username TEXT,
+  version INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS message_media (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   comment_id INTEGER NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
@@ -341,7 +350,8 @@ CREATE TABLE IF NOT EXISTS staff_reply_sla_month (
 -- staff_reply_sla_clear_ken_20261123：只清 Ken 的次數、暫停同輪次（suspensions_started=0）。
 -- staff_reply_sla_rebaseline_ken_20261123：Ken 歸零之後，第一次檢查先重計佢未覆個案的時限。
 -- staff_reply_sla_pause3_monthly_20261123：把仍在生效的 7 日暫停改為由原開始起計 3 日；已滿 3 日就結束並歸零。
--- assign_ferrari_360_cs_reel_ken_20261123：未完成、來源係 2026-11-23 Ferrari 360 Challenge Stradale Reel 的對話改派畀 ken。已完成唔改、唔重開。
+-- assign_ferrari_360_cs_reel_ken_20261123：未完成、來源係 2026-11-23 Ferrari 360 Challenge Stradale Reel 的對話改派畀 ken。已完成唔改、唔重開。呢個 key 已經跑過，唔好再用佢來掃。
+-- assign_360_cs_benjamin_ken_20261201：未完成、而且係 360 CS（指定 Reel，或者客戶句子問 360 CS／360 Challenge Stradale）改入 Benjamin／Ken。已完成唔改、唔重開。Benjamin 或 Ken 未在職就唔寫。
 CREATE TABLE IF NOT EXISTS app_boot_once (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   key TEXT NOT NULL UNIQUE,
