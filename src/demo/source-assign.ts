@@ -135,7 +135,7 @@ async function main(): Promise<number> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const sourceAssign = require("../services/source-assign") as typeof import("../services/source-assign");
     const assignApi = require("../services/assign") as typeof import("../services/assign");
-    // 指定帖文測試鎖喺 Benjamin 加入公司輪流之前，輪流仍然係 Eddie → Wing → Jason → Ken。
+    // 鎖鐘只係令公司輪流唔跟牆鐘。Benjamin 任何時間都唔參與，所以仍然係 Eddie → Wing → Jason → Ken。360 CS 用另一個游標。
     assignApi.setAutoAssignClock(() => assignApi.autoAssignNow(-1000));
     appDb = dbMod.db;
 
