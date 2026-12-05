@@ -726,7 +726,7 @@ function checkSequentialRotation(appDb: Database.Database): void {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const assignApi = require("../services/assign") as typeof import("../services/assign");
   const { pickNextAutoAssignStaffId } = assignApi;
-  // 鎖喺 2026-12-01 之前，呢段繼續確認 Benjamin 未加入時的次序。
+  // Benjamin 任何時間都唔參與公司輪流。鎖鐘只係令呢段唔跟牆鐘。
   assignApi.setAutoAssignClock(() => assignApi.autoAssignNow(-1000));
   const probe = appDb.transaction(() => {
     appDb.prepare(`UPDATE staff SET active = 0`).run();

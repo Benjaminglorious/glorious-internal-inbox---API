@@ -201,7 +201,7 @@ async function dbCases(): Promise<void> {
   const passwords = require("../auth/passwords") as typeof import("../auth/passwords");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const assignMod = require("../services/assign") as typeof import("../services/assign");
-  // 暫停同輪流斷言鎖喺 Benjamin 加入之前。截止之後的行為見 demo:benjamin-company-line。
+  // 公司輪流同暫停斷言唔跟牆鐘。Benjamin 任何時間都唔參與公司線；見 demo:benjamin-company-line。
   assignMod.setAutoAssignClock(() => assignMod.autoAssignNow(-1000));
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const slaMod = require("../services/reply-sla") as typeof import("../services/reply-sla");
