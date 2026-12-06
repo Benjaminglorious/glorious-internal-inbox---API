@@ -3,8 +3,8 @@ import { currentAutoAssignInstant } from "./assign";
 import { formatUtcTimestamp } from "./reply-sla-clock";
 
 /**
- * 360 CS（Ferrari 360 Challenge Stradale）分開派畀 Benjamin 同 Ken。
- * 公司輪流唔適用：唔讀、唔寫、唔跳過、唔推進 auto_assign_state。
+ * 360 CS（Ferrari 360 Challenge Stradale）的新對話只派 Ken。
+ * 公司輪流唔適用：唔讀、唔寫、唔跳過、唔推進 auto_assign_state。用 cs360_assign_state。
  * 同事個人 WhatsApp 唔經呢度。
  *
  * 算 360 CS 的兩種情況（任一即可）：
@@ -12,10 +12,10 @@ import { formatUtcTimestamp } from "./reply-sla-clock";
  *    唔用 caption。其他帖即使寫「360」或「Rosso」都唔會撞到。
  * 2. 客戶自己嘅句子問 360 CS／360 Challenge Stradale（大小寫同常見空格）。光是「360」唔算。Caption 唔算。
  *
- * 新對話嘅負責人只喺 Benjamin、Ken 之間輪流（Benjamin 先）。
- * 公司線 SLA 暫停未到期就優先派畀另一位；兩位都暫停仍然只喺呢對入面派。
- * 只讀 staff_reply_sla.suspended_until 來做呢個選擇，唔寫逾時次數、暫停或事件。
+ * 新對話只派在職的 Ken。Ken 的公司線暫停未到期都仍然派 Ken，唔會改派 Benjamin，亦唔落入公司輪流。
+ * 唔寫逾時次數、暫停或事件。
  * 已經係 Benjamin 或 Ken 的未完成對話保持原負責人，唔會因為跟進再轉去另一位。
+ * 唔加新的 boot 一次過改派。舊標記 assign_360_cs_benjamin_ken_20261201 寫入之後唔會再掃。
  *
  * 2026-11-23 的舊標記 assign_ferrari_360_cs_reel_ken_20261123 已經跑過（當時全部改派 Ken），唔好再用來掃。
  */
@@ -40,8 +40,14 @@ export const FERRARI_360_CS_REEL_ONCE_KEY = "assign_ferrari_360_cs_reel_ken_2026
 /** 未完成、而且符合更闊 360 CS 規則的對話，改入 Benjamin／Ken。已完成唔改、唔重開。 */
 export const CS360_PAIR_ONCE_KEY = "assign_360_cs_benjamin_ken_20261201";
 
-/** 輪流次序。第一位係 Benjamin，跟住 Ken。唔好改做跟 staff id，否則示範庫同正式庫次序會唔同。 */
+/**
+ * 已派給呢兩位的未完成 360 CS 保持原負責人。
+ * 新派單唔再用呢個次序輪流，只會係 CS360_ASSIGN_USERNAME。
+ */
 export const CS360_PAIR_USERNAMES = ["benjamin", "ken"] as const;
+
+/** 新的 360 CS 只派呢位。唔好改做 Benjamin，亦唔好因為暫停而跳過。 */
+export const CS360_ASSIGN_USERNAME = "ken";
 
 /** WhatsApp click 只存到呢條短連結時都要認得。 */
 export const FERRARI_360_CS_FB_ME_PATH = "4qUBixkb2";
@@ -226,30 +232,16 @@ export function is360CsPairAssignee(staffId: number | null | undefined): boolean
   return (CS360_PAIR_USERNAMES as readonly string[]).includes(row.username.toLowerCase());
 }
 
-function pausedStaffIds(now: Date, ids: number[]): Set<number> {
-  if (ids.length === 0) return new Set();
-  const rows = db
-    .prepare(
-      `SELECT staff_id FROM staff_reply_sla
-       WHERE staff_id IN (${ids.map(() => "?").join(", ")})
-         AND suspended_until IS NOT NULL
-         AND suspended_until > ?`
-    )
-    .all(...ids, formatUtcTimestamp(now)) as Array<{ staff_id: number }>;
-  return new Set(rows.map((row) => Number(row.staff_id)));
-}
-
-function nextPairUsername(lastUsername: string | null, pool: string[]): string {
-  const start = lastUsername == null ? -1 : CS360_PAIR_USERNAMES.indexOf(lastUsername as (typeof CS360_PAIR_USERNAMES)[number]);
-  const from = start < 0 ? -1 : start;
-  for (let step = 1; step <= CS360_PAIR_USERNAMES.length; step += 1) {
-    const name = CS360_PAIR_USERNAMES[(from + step) % CS360_PAIR_USERNAMES.length];
-    if (pool.includes(name)) return name;
-  }
-  return pool[0] ?? CS360_PAIR_USERNAMES[0];
+function activeKen(): PairStaff | null {
+  const row = db
+    .prepare(`SELECT id, username FROM staff WHERE active = 1 AND lower(username) = ?`)
+    .get(CS360_ASSIGN_USERNAME) as PairStaff | undefined;
+  if (!row) return null;
+  return { id: Number(row.id), username: row.username.toLowerCase() };
 }
 
 function choosePairStaffId(now: Date): number | null {
+  void now;
   db.prepare(
     `INSERT INTO cs360_assign_state (id, last_staff_id, last_username, version)
      VALUES (1, NULL, NULL, 0)
@@ -262,13 +254,7 @@ function choosePairStaffId(now: Date): number | null {
   const state = db.prepare(stateSql).get() as PairCursor | undefined;
   if (!state) throw new Error("cs360_assign_state 缺少游標列");
 
-  const active = activePair();
-  if (active.length === 0) return null;
-  const paused = pausedStaffIds(now, active.map((person) => person.id));
-  const preferred = active.filter((person) => !paused.has(person.id));
-  const pool = (preferred.length > 0 ? preferred : active).map((person) => person.username);
-  const chosenName = nextPairUsername(state.last_username, pool);
-  const chosen = active.find((person) => person.username === chosenName);
+  const chosen = activeKen();
   if (!chosen) return null;
 
   const updated = db
@@ -286,10 +272,10 @@ function choosePairStaffId(now: Date): number | null {
 }
 
 /**
- * 360 CS 的下一位負責人。只會係在職的 Benjamin 或 Ken。
- * 其中一位公司線暫停未到期就派畀另一位；兩位都暫停就照輪流。
+ * 360 CS 的新負責人。只會係在職的 Ken。
+ * Ken 公司線暫停未到期都仍然派 Ken，唔會改派 Benjamin。
  * 唔會讀寫 auto_assign_state，亦唔會寫 staff_reply_sla。
- * 兩位都未在職就回 null，呼叫方唔好改用公司輪流。
+ * Ken 未在職就回 null，呼叫方唔好改用公司輪流或 Benjamin。
  */
 export function pick360CsPairStaffId(now = currentAutoAssignInstant()): number | null {
   const wrapped = db.transaction(() => choosePairStaffId(now));
@@ -309,7 +295,7 @@ export type Resolved360CsAssignee =
   | { matched: true; staffId: number | null };
 
 /**
- * 未完成而且係 360 CS：已經係 Benjamin／Ken 就保持，否則輪流揀一位。
+ * 未完成而且係 360 CS：已經係 Benjamin／Ken 就保持，否則只派 Ken。
  * 已完成回 matched:false，呼叫方唔好為咗呢條規則重開或改派。
  * staffId 係 null 代表配對而家冇在職同事，呼叫方唔好落入公司輪流。
  */
@@ -337,12 +323,12 @@ export function resolve360CsAssignee(input: {
 }
 
 /**
- * 啟動時一次過：未完成（未處理／處理中）而且係 360 CS 的對話，改入 Benjamin／Ken。
- * 已經係其中一位就保持，唔推進配對游標。其他人就用配對輪流（暫停就優先另一位）。
+ * 啟動時一次過：未完成（未處理／處理中）而且係 360 CS、又未派給 Benjamin／Ken 的對話，改派 Ken。
+ * 已經係其中一位就保持，唔推進配對游標。唔會因為 Ken 暫停而改派 Benjamin。
  * 已完成唔會改派，亦唔會改狀態。唔改正文、caption、回覆逾時次數或暫停。
  * 客戶句子包括 comments.body 同 inbound 再留言。同事回覆同 caption 唔計。
- * Benjamin 或 Ken 有人未在職就唔寫標記，下次啟動再試。
- * 舊 key assign_ferrari_360_cs_reel_ken_20261123 唔會再寫。
+ * Benjamin 或 Ken 有人未在職就唔寫標記，下次啟動再試。標記寫入之後唔會再掃，所以唔會改走已經派咗的對話。
+ * 舊 key assign_ferrari_360_cs_reel_ken_20261123 唔會再寫。唔好另開新 key。
  */
 export function assignPinnedSourceThreadsOnce(now = currentAutoAssignInstant()): PinnedSourceAssignOnceResult {
   const stamp = formatUtcTimestamp(now);

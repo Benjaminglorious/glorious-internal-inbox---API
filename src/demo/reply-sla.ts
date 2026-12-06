@@ -1698,6 +1698,162 @@ async function dbCases(): Promise<void> {
         slaRow(idOf("eddie"))?.delay_count === 0
     );
 
+    const eventCount = (staffId: number) =>
+      (
+        appDb.prepare(`SELECT COUNT(*) AS n FROM staff_reply_sla_events WHERE staff_id = ?`).get(staffId) as {
+          n: number;
+        }
+      ).n;
+    const eddieEventsBefore = eventCount(idOf("eddie"));
+    const kenEventsBefore = eventCount(idOf("ken"));
+    const wingEventsBefore = eventCount(idOf("wing"));
+    const eddieSlaBefore = slaRow(idOf("eddie"));
+    const kenSlaBefore = slaRow(idOf("ken"));
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla (staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at)
+         VALUES (?, 2, '2026-12-01 00:00:00', '2999-01-01 00:00:00', 3, '2026-12-01 00:00:00')
+         ON CONFLICT(staff_id) DO UPDATE SET
+           delay_count = 2,
+           suspended_from = '2026-12-01 00:00:00',
+           suspended_until = '2999-01-01 00:00:00',
+           suspensions_started = 3,
+           updated_at = '2026-12-01 00:00:00'`
+      )
+      .run(idOf("benjamin"));
+    const benLate = addComment(idOf("benjamin"), "2026-11-01 02:00:00");
+    appDb.prepare(`UPDATE comments SET status = 'done' WHERE id = ?`).run(benLate);
+    const benLateSla = appDb
+      .prepare(
+        `INSERT INTO reply_sla (
+           comment_id, inbound_reply_id, inbound_at, count_start_at, due_at, limit_seconds, delay_staff_id, delay_recorded_at
+         ) VALUES (?, NULL, '2026-11-01 02:00:00', '2026-11-01 02:00:00', '2026-11-01 04:00:00', 7200, ?, '2026-11-20 04:00:00')`
+      )
+      .run(benLate, idOf("benjamin"));
+    const benOpen = addComment(idOf("benjamin"), "2026-12-01 02:00:00");
+    appDb
+      .prepare(
+        `INSERT INTO reply_sla (comment_id, inbound_reply_id, inbound_at, count_start_at, due_at, limit_seconds)
+         VALUES (?, NULL, '2026-12-01 02:00:00', '2026-12-01 02:00:00', '2026-12-01 04:00:00', 7200)`
+      )
+      .run(benOpen);
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla_events (staff_id, comment_id, reply_sla_id, recorded_at)
+         VALUES (?, ?, ?, '2026-11-20 04:00:00'), (?, ?, NULL, '2026-11-30 16:00:00')`
+      )
+      .run(idOf("benjamin"), benLate, Number(benLateSla.lastInsertRowid), idOf("benjamin"), benOpen);
+    const benAssigneeBefore = (
+      appDb.prepare(`SELECT assignee_staff_id, status FROM comments WHERE id = ?`).get(benOpen) as {
+        assignee_staff_id: number;
+        status: string;
+      }
+    );
+    const benDoneBefore = (
+      appDb.prepare(`SELECT assignee_staff_id, status FROM comments WHERE id = ?`).get(benLate) as {
+        assignee_staff_id: number;
+        status: string;
+      }
+    );
+    const clearAt = parseStoredTimestamp("2026-12-06 02:00:00", "utc") as Date;
+    const cleared = slaMod.resetBenjaminReplySlaOnce(clearAt);
+    const benCleared = slaRow(idOf("benjamin"));
+    const novAfterClear = slaMod.lateReplyMonthReport("2026-11", clearAt);
+    const decAfterClear = slaMod.lateReplyMonthReport("2026-12", clearAt);
+    const countOfName = (report: typeof novAfterClear, username: string) =>
+      report.rows.find((row) => row.username === username)?.lateCount;
+    check(
+      "Benjamin 的逾時次數、暫停同月報事件一次過清走，其他同事唔會郁，已派對話唔改",
+      slaMod.BENJAMIN_SLA_RESET_ONCE_KEY === "staff_reply_sla_clear_benjamin_20261206" &&
+        slaMod.BENJAMIN_SLA_REBASELINE_ONCE_KEY === "staff_reply_sla_rebaseline_benjamin_20261206" &&
+        cleared.applied === true &&
+        cleared.staff === 1 &&
+        benCleared?.delay_count === 0 &&
+        benCleared.suspended_until == null &&
+        Number(benCleared.n) === 0 &&
+        eventCount(idOf("benjamin")) === 0 &&
+        eventCount(idOf("eddie")) === eddieEventsBefore &&
+        eventCount(idOf("ken")) === kenEventsBefore &&
+        eventCount(idOf("wing")) === wingEventsBefore &&
+        slaRow(idOf("eddie"))?.delay_count === eddieSlaBefore?.delay_count &&
+        slaRow(idOf("eddie"))?.suspended_until === eddieSlaBefore?.suspended_until &&
+        Number(slaRow(idOf("eddie"))?.n) === Number(eddieSlaBefore?.n) &&
+        slaRow(idOf("ken"))?.delay_count === kenSlaBefore?.delay_count &&
+        slaRow(idOf("ken"))?.suspended_until === kenSlaBefore?.suspended_until &&
+        countOfName(novAfterClear, "benjamin") === 0 &&
+        countOfName(decAfterClear, "benjamin") === 0 &&
+        countOfName(novAfterClear, "eddie") === countOfName(slaMod.lateReplyMonthReport("2026-11", clearAt), "eddie") &&
+        benAssigneeBefore.assignee_staff_id === idOf("benjamin") &&
+        benAssigneeBefore.status === "open" &&
+        benDoneBefore.status === "done" &&
+        benDoneBefore.assignee_staff_id === idOf("benjamin") &&
+        opening(benLate)?.delay_recorded_at === "2026-11-20 04:00:00" &&
+        (appDb.prepare(`SELECT is_admin FROM staff WHERE username = 'benjamin'`).get() as { is_admin: number }).is_admin === 1,
+      JSON.stringify({ cleared, ben: benCleared, eddie: slaRow(idOf("eddie")), ken: slaRow(idOf("ken")) })
+    );
+    appDb
+      .prepare(`UPDATE staff_reply_sla SET delay_count = 4, suspended_until = '2999-02-01 00:00:00' WHERE staff_id = ?`)
+      .run(idOf("benjamin"));
+    const secondClear = slaMod.resetBenjaminReplySlaOnce(clearAt);
+    check(
+      "Benjamin 的歸零只跑一次，之後新的次數同暫停唔會被再清走",
+      secondClear.applied === false &&
+        secondClear.staff === 0 &&
+        slaRow(idOf("benjamin"))?.delay_count === 4 &&
+        slaRow(idOf("benjamin"))?.suspended_until === "2999-02-01 00:00:00"
+    );
+    appDb
+      .prepare(
+        `UPDATE staff_reply_sla
+         SET delay_count = 0, suspended_from = NULL, suspended_until = NULL, suspensions_started = 0
+         WHERE staff_id = ?`
+      )
+      .run(idOf("benjamin"));
+    appDb
+      .prepare(
+        `UPDATE reply_sla
+         SET due_at = '2999-01-01 00:00:00'
+         WHERE met_at IS NULL AND delay_recorded_at IS NULL AND skipped_at IS NULL AND comment_id != ?`
+      )
+      .run(benOpen);
+    const rebaseScan = slaMod.scanReplySla(clearAt);
+    const restartedBen = computeReplyDeadline(parseStoredTimestamp("2026-12-01 02:00:00", "utc") as Date, clearAt);
+    const restartedBenDue = formatUtcTimestamp(restartedBen.due);
+    check(
+      "歸零之後第一次檢查重計 Benjamin 未覆個案，唔即時逾時，已記低的逾時唔重開",
+      rebaseScan.delays === 0 &&
+        opening(benOpen)?.delay_recorded_at == null &&
+        opening(benOpen)?.due_at === restartedBenDue &&
+        opening(benLate)?.delay_recorded_at === "2026-11-20 04:00:00" &&
+        opening(benLate)?.due_at === "2026-11-01 04:00:00" &&
+        eventCount(idOf("benjamin")) === 0 &&
+        slaRow(idOf("benjamin"))?.delay_count === 0 &&
+        slaRow(idOf("benjamin"))?.suspended_until == null &&
+        (
+          appDb.prepare(`SELECT status, assignee_staff_id FROM comments WHERE id = ?`).get(benLate) as {
+            status: string;
+            assignee_staff_id: number;
+          }
+        ).status === "done" &&
+        eventCount(idOf("eddie")) === eddieEventsBefore &&
+        eventCount(idOf("ken")) === kenEventsBefore,
+      JSON.stringify({ rebaseScan, open: opening(benOpen), late: opening(benLate), ben: slaRow(idOf("benjamin")) })
+    );
+    const heldBenDue = opening(benOpen)?.due_at;
+    slaMod.scanReplySla(parseStoredTimestamp("2026-12-06 02:30:00", "utc") as Date);
+    check(
+      "Benjamin 重計之後、新期限未到之前再檢查，期限唔會再推前，亦未逾時",
+      opening(benOpen)?.due_at === heldBenDue &&
+        opening(benOpen)?.delay_recorded_at == null &&
+        slaRow(idOf("benjamin"))?.delay_count === 0 &&
+        eventCount(idOf("benjamin")) === 0 &&
+        (
+          appDb.prepare(`SELECT 1 AS ok FROM app_boot_once WHERE key = ?`).get(slaMod.BENJAMIN_SLA_REBASELINE_ONCE_KEY) as
+            | { ok: number }
+            | undefined
+        ) != null
+    );
+
     const wingReport = await fetch(`${base}/staff/late-report`, { headers: { cookie: wingCookie } });
     const wingReportHtml = await wingReport.text();
     const liveReport = slaMod.lateReplyMonthReport(null, new Date());

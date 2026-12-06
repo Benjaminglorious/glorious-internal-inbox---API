@@ -4,7 +4,12 @@ import { looksLikeRenderPostgres, readPostgresUrl } from "./pg-config";
 import { db, getDbPath, shutdownDatabase, usingPostgres } from "./index";
 import { hashPassword } from "../auth/passwords";
 import { autoAssignUnassigned } from "../services/assign";
-import { applyPause3MonthlyOnce, resetKenReplySlaOnce, resetStaffReplySlaOnce } from "../services/reply-sla";
+import {
+  applyPause3MonthlyOnce,
+  resetBenjaminReplySlaOnce,
+  resetKenReplySlaOnce,
+  resetStaffReplySlaOnce,
+} from "../services/reply-sla";
 import { assignPinnedSourceThreadsOnce } from "../services/source-assign";
 import { notifyNewComment } from "../services/push";
 import { createStaffReply } from "../services/replies";
@@ -662,6 +667,7 @@ function resetReplySlaOnceOnBoot(): void {
     );
   }
   resetKenReplySlaOnceOnBoot();
+  resetBenjaminReplySlaOnceOnBoot();
 }
 
 /**
@@ -675,7 +681,7 @@ function assignPinnedSourcesOnceOnBoot(): void {
   const result = assignPinnedSourceThreadsOnce();
   if (!result.applied) return;
   console.log(
-    `[boot] 已一次過將 ${result.reassigned} 則未完成的 360 CS 對話改入 Benjamin／Ken。${result.already} 則本來已經係其中一位，保持原負責人。已完成的對話唔會改派，亦唔會重開。唔會改回覆逾時次數或暫停，亦唔會推進公司輪流游標。呢次改派唔會再跑。`
+    `[boot] 已一次過將 ${result.reassigned} 則未完成、尚未係 Benjamin 或 Ken 的 360 CS 改派 Ken。${result.already} 則本來已經係其中一位，保持原負責人。已完成的對話唔會改派，亦唔會重開。唔會改回覆逾時次數或暫停，亦唔會推進公司輪流游標。呢次改派唔會再跑。`
   );
 }
 
@@ -693,6 +699,24 @@ function resetKenReplySlaOnceOnBoot(): void {
   }
   console.log(
     "[boot] 已一次過清走 Ken Kan 的回覆逾時次數、自動派單暫停同暫停輪次。同事名單會顯示逾時次數 0、自動派單輪候中。下一次累積 3 次先暫停 3 日，再犯同樣係 3 日。佢而家未記結果的未覆留言，會由之後第一次檢查重新計時，唔會即時補記逾時。其他同事唔會改。呢次歸零唔會再跑。"
+  );
+}
+
+/**
+ * 2026-12-06 一次過：只清 Benjamin 的逾時次數、暫停、暫停輪次，同逾時月報事件。
+ * 標記寫入 app_boot_once 之後，重啟唔會再清。其他同事唔會改。
+ * 未記結果的未覆留言由之後第一次檢查重新計，唔會喺啟動時改 reply_sla 的已記逾時。
+ * 唔改留言負責人，亦唔重開已完成。
+ */
+function resetBenjaminReplySlaOnceOnBoot(): void {
+  const result = resetBenjaminReplySlaOnce();
+  if (!result.applied) return;
+  if (result.staff === 0) {
+    console.log("[boot] Benjamin 的逾時歸零已標記，但搵唔到 username=benjamin，未改任何同事。");
+    return;
+  }
+  console.log(
+    "[boot] 已一次過清走 Benjamin 的回覆逾時次數、自動派單暫停、暫停輪次，以及逾時月報入面屬於佢的事件。其他同事唔會改。佢而家未記結果的未覆留言，會由之後第一次檢查重新計時，唔會即時補記逾時。已完成唔會重開，負責人唔會改。呢次歸零唔會再跑。"
   );
 }
 

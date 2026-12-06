@@ -1383,14 +1383,14 @@ async function checkReferralPostCapture(
       const pairAfter = appDb
         .prepare(`SELECT last_username, version FROM cs360_assign_state WHERE id = 1`)
         .get() as { last_username: string; version: number } | undefined;
-      if (!shortOnly.ok || shortOnly.assigneeStaffId !== benjaminId) {
-        throw new Error(`短連結應派 Benjamin，實際 ${shortOnly.ok ? shortOnly.assigneeStaffId : shortOnly.error}`);
+      if (!shortOnly.ok || shortOnly.assigneeStaffId !== kenId) {
+        throw new Error(`短連結應派 Ken，實際 ${shortOnly.ok ? shortOnly.assigneeStaffId : shortOnly.error}`);
       }
       if (!adOnly.ok || adOnly.assigneeStaffId !== kenId) {
         throw new Error(`CTWA source_id 應派 Ken，實際 ${adOnly.ok ? adOnly.assigneeStaffId : adOnly.error}`);
       }
-      if (!asked.ok || asked.assigneeStaffId !== benjaminId) {
-        throw new Error(`360 CS 句子應派 Benjamin，實際 ${asked.ok ? asked.assigneeStaffId : asked.error}`);
+      if (!asked.ok || asked.assigneeStaffId !== kenId) {
+        throw new Error(`360 CS 句子應派 Ken，實際 ${asked.ok ? asked.assigneeStaffId : asked.error}`);
       }
       if (!bare.ok || bare.assigneeStaffId == null) {
         throw new Error(`光是 360 應該公司輪流，實際 ${bare.ok ? bare.assigneeStaffId : bare.error}`);
@@ -1406,8 +1406,8 @@ async function checkReferralPostCapture(
           `公司游標只應因光是 360 推進一格，之前 ${mainBefore?.version}，之後 ${mainAfter.version}/${mainAfter.last_staff_id}`
         );
       }
-      if (pairAfter?.last_username !== "benjamin" || pairAfter.version !== 3) {
-        throw new Error(`配對游標應停喺 Benjamin 第 3 下，實際 ${pairAfter?.last_username}/${pairAfter?.version}`);
+      if (pairAfter?.last_username !== "ken" || pairAfter.version !== 3) {
+        throw new Error(`配對游標應停喺 Ken 第 3 下，實際 ${pairAfter?.last_username}/${pairAfter?.version}`);
       }
       throw new Error("__rollback_360_cs__");
     });
@@ -1417,7 +1417,7 @@ async function checkReferralPostCapture(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       check(
-        "WhatsApp：fb.me/4qUBixkb2、CTWA source_id 同 360 CS 句子只入 Benjamin／Ken，個人線同光是 360 唔入配對，公司游標唔會被 360 CS 推進",
+        "WhatsApp：fb.me/4qUBixkb2、CTWA source_id 同 360 CS 句子只派 Ken，個人線同光是 360 唔入配對，公司游標唔會被 360 CS 推進",
         message === "__rollback_360_cs__",
         message === "__rollback_360_cs__" ? undefined : message
       );

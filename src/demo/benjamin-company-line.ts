@@ -1,7 +1,8 @@
 /**
  * Benjamin 任何時間都唔參與公司線自動派單，而且仍然係管理員。
  * 2026-12-01 00:00:00 Asia/Hong_Kong 曾經係佢加入輪流的開始。而家呢個時刻只係示範鎖鐘錨點。
- * 360 CS 仍然只喺 Benjamin／Ken 之間輪流，用 cs360_assign_state，唔郁 auto_assign_state。
+ * 360 CS 的新對話只派 Ken，用 cs360_assign_state，唔郁 auto_assign_state。
+ * 已經派咗給 Benjamin 的未完成對話保持。Ken 暫停都仍然派 Ken。
  * 已派出去的未完成同已完成對話唔會改負責人、唔會重開。
  *
  * 用臨時 SQLite。牆鐘過咗舊截止都要用顯式時間，唔好靠「而家」先至證明排除。
@@ -453,8 +454,9 @@ async function main(): Promise<number> {
       now: after,
     });
     check(
-      "360 CS 配對仍然係 Benjamin 然後 Ken；已是 Benjamin 的未完成保持，已完成唔當配對",
+      "已是 Benjamin 的未完成 360 CS 保持，已完成唔當配對；新派單只會係 Ken",
       source.CS360_PAIR_USERNAMES.join(",") === "benjamin,ken" &&
+        source.CS360_ASSIGN_USERNAME === "ken" &&
         keptOpen.matched === true &&
         keptOpen.staffId === benjaminId &&
         keptDone.matched === false &&
@@ -497,9 +499,9 @@ async function main(): Promise<number> {
     const pairAfterThree = pairCursor(appDb);
     const mainAfterPair = mainCursor(appDb);
     check(
-      "新的 360 CS 係 Benjamin → Ken → Benjamin，而且唔寫公司輪流游標",
-      pairNames.join(",") === "benjamin,ken,benjamin" &&
-        pairAfterThree?.last_username === "benjamin" &&
+      "新的 360 CS 三則都派 Ken，而且唔寫公司輪流游標",
+      pairNames.join(",") === "ken,ken,ken" &&
+        pairAfterThree?.last_username === "ken" &&
         pairAfterThree.version === 3 &&
         mainAfterPair == null,
       pairNames.join(",")
@@ -526,7 +528,7 @@ async function main(): Promise<number> {
         caption === "wing" &&
         mainAfterCompany?.last_username === "wing" &&
         mainAfterCompany.version === 2 &&
-        pairAfterCompany?.last_username === "benjamin" &&
+        pairAfterCompany?.last_username === "ken" &&
         pairAfterCompany.version === 3
     );
 
@@ -545,7 +547,7 @@ async function main(): Promise<number> {
     const preferCursor = pairCursor(appDb);
     const preferMain = mainCursor(appDb);
     check(
-      "Benjamin 暫停時 360 CS 改派 Ken，唔改逾時次數，亦唔推進公司游標",
+      "Benjamin 暫停時新的 360 CS 仍然派 Ken，唔改逾時次數，亦唔推進公司游標",
       preferKen === "ken" &&
         preferCursor?.last_username === "ken" &&
         preferCursor.version === 4 &&
@@ -578,8 +580,8 @@ async function main(): Promise<number> {
     const bothCursor = pairCursor(appDb);
     const bothMain = mainCursor(appDb);
     check(
-      "兩位都暫停仍然只喺 Benjamin／Ken 之間輪流，公司游標同逾時次數都唔變",
-      bothNames.join(",") === "benjamin,ken" &&
+      "Ken 暫停都仍然只派 Ken，公司游標同逾時次數都唔變",
+      bothNames.join(",") === "ken,ken" &&
         bothCursor?.last_username === "ken" &&
         bothCursor.version === 6 &&
         bothMain?.version === 2 &&
@@ -627,6 +629,7 @@ async function main(): Promise<number> {
            source, external_id, author_name, body, status, assignee_staff_id, intake_kind
          ) VALUES
            ('whatsapp', 'kept-after-open', '客', '12 月公司線已派', 'open', 14, 'whatsapp_click'),
+           ('whatsapp', 'kept-360-open', '客', '360 CS 已派', 'open', 14, 'whatsapp_click'),
            ('whatsapp', 'kept-after-done', '客', '已完成唔重開', 'done', 14, 'whatsapp_click')`
       )
       .run();
@@ -640,9 +643,11 @@ async function main(): Promise<number> {
         filledAgain === 0 &&
         commentOf(appDb, "kept-after-open")?.assignee_staff_id === 14 &&
         commentOf(appDb, "kept-after-open")?.status === "open" &&
+        commentOf(appDb, "kept-360-open")?.assignee_staff_id === 14 &&
+        commentOf(appDb, "kept-360-open")?.status === "open" &&
         commentOf(appDb, "kept-after-done")?.assignee_staff_id === 14 &&
         commentOf(appDb, "kept-after-done")?.status === "done" &&
-        commentOf(appDb, "wamid.cs-text-1")?.assignee_staff_id === 14 &&
+        commentOf(appDb, "wamid.cs-text-1")?.assignee_staff_id === 24 &&
         commentOf(appDb, "wamid.cs-bare")?.assignee_staff_id === 1
     );
     check(
@@ -679,7 +684,7 @@ async function main(): Promise<number> {
     console.error(`\n${failures.length} 項失敗`);
     return 1;
   }
-  console.log("\nBenjamin 不再參與公司線自動派單，360 CS 配對維持通過");
+  console.log("\nBenjamin 不再參與公司線同新的 360 CS，已派對話維持通過");
   return 0;
 }
 

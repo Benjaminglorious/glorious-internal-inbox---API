@@ -381,11 +381,14 @@ async function main(): Promise<number> {
     const linesPage = await fetch(`${base}/whatsapp-lines`, { headers: { cookie: tonyLogin.cookie } });
     const linesHtml = await linesPage.text();
     check(
-      "WhatsApp 線路頁寫明 Tony、Benjamin、Vivian、Raymond 唔參與，Benjamin 仍然係管理員，Ken 會參與",
+      "WhatsApp 線路頁寫明 Tony、Benjamin、Vivian、Raymond 唔參與，新的 360 CS 只派 Ken，Benjamin 仍然係管理員",
       linesPage.status === 200 &&
         linesHtml.includes("Tony、Benjamin、Vivian、Raymond 唔參與自動派單") &&
         linesHtml.includes("Benjamin 仍然係管理員") &&
         linesHtml.includes("Ken 會參與") &&
+        linesHtml.includes("新對話只派畀 Ken") &&
+        linesHtml.includes("唔會改派 Benjamin") &&
+        linesHtml.includes("已經派咗給 Benjamin 的對話維持原負責人") &&
         !linesHtml.includes("Benjamin 由 2026-12-01") &&
         !linesHtml.includes("Tony、Benjamin、Vivian、Ken 唔參與自動派單") &&
         linesHtml.includes("Eddie → Wing → Jason")

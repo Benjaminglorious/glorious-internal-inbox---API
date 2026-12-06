@@ -1,9 +1,9 @@
 /**
- * 360 CS 分開派畀 Benjamin 同 Ken。用臨時 SQLite，唔會郁到正式 data/inbox.db。
+ * 360 CS 的新對話只派 Ken。用臨時 SQLite，唔會郁到正式 data/inbox.db。
  *
  * 涵蓋：指定 Reel 編號（包括 fb.me/4qUBixkb2 同 CTWA source_id）、客戶句子、
- * 配對輪流、公司輪流游標唔推進、SLA 暫停優先另一位、個人 WhatsApp、
- * 已完成唔重開、新的 boot key、Ken 只見自己負責的對話。
+ * 新派單只係 Ken、公司輪流游標唔推進、Ken 暫停都仍然派 Ken、個人 WhatsApp、
+ * 已完成唔重開、舊 boot key 唔再改派、Ken 只見自己負責的對話。
  */
 import fs from "fs";
 import os from "os";
@@ -410,13 +410,14 @@ async function main(): Promise<number> {
       .prepare(`SELECT key FROM app_boot_once WHERE key = ?`)
       .get(sourceAssign.FERRARI_360_CS_REEL_ONCE_KEY) as { key: string } | undefined;
     check(
-      "一次過用新 key，未完成的 Reel 同客戶句子改入 Benjamin／Ken，已經係配對的保持",
+      "一次過用舊 key，未完成而又未派給 Benjamin／Ken 的 360 CS 改派 Ken，已經係佢哋的保持",
       once.applied === true &&
         once.reassigned === 4 &&
         once.already === 2 &&
+        sourceAssign.CS360_ASSIGN_USERNAME === "ken" &&
         newMarker?.key === sourceAssign.CS360_PAIR_ONCE_KEY &&
         oldMarker == null &&
-        openComposite.assignee_staff_id === benjaminId &&
+        openComposite.assignee_staff_id === kenId &&
         openComposite.status === "open" &&
         openComposite.body === "歷史留言" &&
         openComposite.meta_post_caption === "已核對，唔好改" &&
@@ -424,7 +425,7 @@ async function main(): Promise<number> {
         igLink.status === "in_progress" &&
         igLink.body === "歷史 IG" &&
         igLink.meta_post_caption === "IG caption" &&
-        waHist.assignee_staff_id === benjaminId &&
+        waHist.assignee_staff_id === kenId &&
         waHist.body === "歷史 WA" &&
         waHist.meta_post_caption === "WA caption" &&
         textCs.assignee_staff_id === kenId &&
@@ -530,11 +531,11 @@ async function main(): Promise<number> {
     });
     const storedFb = site.upsertSiteComment(fbComposite.items[0]!);
     check(
-      "Facebook 留言 composite post id 派畀 Benjamin，公司游標唔推進",
+      "Facebook 留言 composite post id 派畀 Ken，公司游標唔推進",
       fbComposite.items[0]?.meta_post_id === FB_COMPOSITE &&
         storedFb.ok &&
         storedFb.created === true &&
-        storedFb.assigneeStaffId === benjaminId &&
+        storedFb.assigneeStaffId === kenId &&
         storedFb.comment.meta_surface === "comment" &&
         storedFb.comment.body === "想問 Ferrari" &&
         cursorOf(appDb)?.version === 1 &&
@@ -564,7 +565,7 @@ async function main(): Promise<number> {
     });
     const storedFbReel = site.upsertSiteComment(fbReel.items[0]!);
     check(
-      "Facebook 留言用 Reel／video id 而唔係 composite，跟住派畀 Ken",
+      "Facebook 留言用 Reel／video id 而唔係 composite，仍然派畀 Ken",
       fbReel.items[0]?.meta_post_id === FB_REEL &&
         storedFbReel.ok &&
         storedFbReel.assigneeStaffId === kenId &&
@@ -596,12 +597,12 @@ async function main(): Promise<number> {
     });
     const storedIg = site.upsertSiteComment(igMedia.items[0]!);
     check(
-      "Instagram 留言 media id 派畀 Benjamin",
+      "Instagram 留言 media id 派畀 Ken",
       igMedia.items[0]?.meta_post_id === IG_MEDIA &&
         storedIg.ok &&
         storedIg.comment.source === "instagram" &&
         storedIg.comment.meta_surface === "comment" &&
-        storedIg.assigneeStaffId === benjaminId &&
+        storedIg.assigneeStaffId === kenId &&
         cursorOf(appDb)?.version === 1
     );
 
@@ -628,7 +629,7 @@ async function main(): Promise<number> {
     });
     const storedShort = site.upsertSiteComment(igShort.items[0]!);
     check(
-      "Instagram 留言只有 Reel shortcode permalink 都派畀 Ken",
+      "Instagram 留言只有 Reel shortcode permalink 都仍然派畀 Ken",
       igShort.items[0]?.meta_post_id == null &&
         igShort.items[0]?.meta_post_permalink === IG_REEL_URL &&
         storedShort.ok &&
@@ -661,12 +662,12 @@ async function main(): Promise<number> {
     });
     const storedIgDm = site.upsertSiteComment(igDm.items[0]!);
     check(
-      "Instagram 私訊用 ig_id 派畀 Benjamin，客戶句子保留",
+      "Instagram 私訊用 ig_id 派畀 Ken，客戶句子保留",
       igDm.items[0]?.meta_surface === "message" &&
         igDm.items[0]?.meta_post_id === IG_ID &&
         igDm.items[0]?.body === "幾多錢" &&
         storedIgDm.ok &&
-        storedIgDm.assigneeStaffId === benjaminId &&
+        storedIgDm.assigneeStaffId === kenId &&
         storedIgDm.comment.body === "幾多錢" &&
         cursorOf(appDb)?.version === 1
     );
@@ -696,7 +697,7 @@ async function main(): Promise<number> {
     });
     const storedFbDm = site.upsertSiteComment(fbDm.items[0]!);
     check(
-      "Facebook Messenger 由呢條 Reel 私訊派畀 Ken",
+      "Facebook Messenger 由呢條 Reel 私訊仍然派畀 Ken",
       fbDm.items[0]?.meta_surface === "message" &&
         fbDm.items[0]?.meta_post_id === FB_REEL &&
         fbDm.items[0]?.meta_post_permalink === FB_REEL_URL &&
@@ -740,10 +741,10 @@ async function main(): Promise<number> {
     const routedWaFb = waFb.messages[0] ? wa.routeWhatsAppInbound(waFb.messages[0]) : null;
     const waFbRow = stored(appDb, "whatsapp", "wamid.FERRARI-FB");
     check(
-      "WhatsApp click 帶 Facebook Reel composite 派畀 Benjamin，句子唔係 headline",
+      "WhatsApp click 帶 Facebook Reel composite 派畀 Ken，句子唔係 headline",
       !!routedWaFb?.ok &&
         routedWaFb.created === true &&
-        routedWaFb.assigneeStaffId === benjaminId &&
+        routedWaFb.assigneeStaffId === kenId &&
         waFbRow?.body === "想問呢條 FB Reel" &&
         waFbRow.meta_post_id === FB_COMPOSITE &&
         waFbRow.meta_post_permalink === FB_REEL_URL &&
@@ -786,7 +787,7 @@ async function main(): Promise<number> {
     const routedWaIg = waIg.messages[0] ? wa.routeWhatsAppInbound(waIg.messages[0]) : null;
     const waIgRow = stored(appDb, "whatsapp", "wamid.FERRARI-IG");
     check(
-      "WhatsApp click 帶 Instagram media id 派畀 Ken",
+      "WhatsApp click 帶 Instagram media id 仍然派畀 Ken",
       !!routedWaIg?.ok &&
         routedWaIg.assigneeStaffId === kenId &&
         waIgRow?.meta_post_id === IG_MEDIA &&
@@ -815,9 +816,9 @@ async function main(): Promise<number> {
       meta_post_permalink: `https://www.facebook.com/permalink.php?story_fbid=${FB_STORY}&id=317388328327472`,
     });
     check(
-      "專頁 id 加 Reel id 派畀 Benjamin，story_fbid permalink 派畀 Ken",
+      "專頁 id 加 Reel id 同 story_fbid permalink 都派畀 Ken",
       pageVideo.ok &&
-        pageVideo.assigneeStaffId === benjaminId &&
+        pageVideo.assigneeStaffId === kenId &&
         storyLink.ok &&
         storyLink.assigneeStaffId === kenId &&
         cursorOf(appDb)?.version === 1
@@ -888,12 +889,12 @@ async function main(): Promise<number> {
       meta_post_permalink: `https://www.instagram.com/p/${SHORTCODE}/`,
     });
     check(
-      "Ken 暫停期間，360 CS 改派畀 Benjamin，暫停紀錄同公司游標都唔變",
+      "Ken 暫停期間，360 CS 仍然派 Ken，唔改派 Benjamin，暫停紀錄同公司游標都唔變",
       duringPause.ok &&
-        duringPause.assigneeStaffId === benjaminId &&
+        duringPause.assigneeStaffId === kenId &&
         cursorOf(appDb)?.last_username === "eddie" &&
         cursorOf(appDb)?.version === 4 &&
-        pairCursorOf(appDb)?.last_username === "benjamin" &&
+        pairCursorOf(appDb)?.last_username === "ken" &&
         slaOf(appDb, kenId)?.suspended_until === SLA_UNTIL &&
         slaOf(appDb, kenId)?.delay_count === 2 &&
         slaOf(appDb, kenId)?.updated_at === SLA_UPDATED
@@ -921,7 +922,7 @@ async function main(): Promise<number> {
       personal.ok &&
         personal.assigneeStaffId === wingId &&
         cursorOf(appDb)?.version === 4 &&
-        pairCursorOf(appDb)?.last_username === "benjamin"
+        pairCursorOf(appDb)?.last_username === "ken"
     );
     const personalText = wa.routeWhatsAppInbound({
       toPhone: "85261110001",
@@ -937,7 +938,7 @@ async function main(): Promise<number> {
       personalText.ok &&
         personalText.assigneeStaffId === wingId &&
         cursorOf(appDb)?.version === 4 &&
-        pairCursorOf(appDb)?.last_username === "benjamin"
+        pairCursorOf(appDb)?.last_username === "ken"
     );
 
     const sameDone = site.upsertSiteComment({
@@ -971,10 +972,10 @@ async function main(): Promise<number> {
     });
     const reopenedRow = stored(appDb, "facebook", "hist-done-reopen");
     check(
-      "已完成跟進如果產品本身會重開，重開之後派入配對，caption 保留",
+      "已完成跟進如果產品本身會重開，重開之後派 Ken，caption 保留",
       reopened.ok &&
         reopenedRow.status === "open" &&
-        reopenedRow.assignee_staff_id === benjaminId &&
+        reopenedRow.assignee_staff_id === kenId &&
         reopenedRow.body === "幾多錢，可唔可以睇車" &&
         reopenedRow.meta_post_caption === "重開 caption"
     );
@@ -1020,7 +1021,7 @@ async function main(): Promise<number> {
       meta_post_caption: "Ferrari 360 Challenge Stradale Rosso",
     });
     check(
-      "Benjamin 暫停時，客戶句子 360 CS 派畀 Ken，caption 唔算，公司游標唔推進",
+      "新 360 CS 只派 Ken；Benjamin 暫停都唔會派畀佢，caption 唔算，公司游標唔推進",
       preferKen.ok &&
         preferKen.assigneeStaffId === kenId &&
         preferKen.comment.body === "360 CS 幾多錢" &&
@@ -1048,9 +1049,9 @@ async function main(): Promise<number> {
       body: "想問 360 challenge stradale",
     });
     check(
-      "兩位都暫停仍然只喺 Benjamin／Ken 之間輪流，唔改逾時次數",
+      "兩位都暫停，新的 360 CS 仍然只派 Ken，唔改逾時次數",
       bothFirst.ok &&
-        bothFirst.assigneeStaffId === benjaminId &&
+        bothFirst.assigneeStaffId === kenId &&
         bothSecond.ok &&
         bothSecond.assigneeStaffId === kenId &&
         cursorOf(appDb)?.version === 4 &&
@@ -1100,9 +1101,9 @@ async function main(): Promise<number> {
       metaPostId: OTHER_AD_ID,
     });
     check(
-      "fb.me/4qUBixkb2 同 CTWA source_id 分開都入配對，其他短連結同光是 360 仍然公司輪流",
+      "fb.me/4qUBixkb2 同 CTWA source_id 都派 Ken，其他短連結同光是 360 仍然公司輪流",
       shortOnly.ok &&
-        shortOnly.assigneeStaffId === benjaminId &&
+        shortOnly.assigneeStaffId === kenId &&
         shortOnly.comment.meta_post_permalink === FB_ME_SHORT &&
         adOnly.ok &&
         adOnly.assigneeStaffId === kenId &&
@@ -1224,9 +1225,9 @@ async function main(): Promise<number> {
       )
       .all() as Array<{ username: string }>;
     check(
-      "新入站的呢條 Reel 只喺 Benjamin 同 Ken 之間輪流，Ken 暫停嗰則改派 Benjamin",
+      "新入站的呢條 Reel 全部派 Ken，Ken 暫停都唔改派 Benjamin",
       pinnedNames.map((row) => row.username).join(",") ===
-        "benjamin,ken,benjamin,ken,benjamin,ken,benjamin,ken,benjamin,ken,benjamin"
+        "ken,ken,ken,ken,ken,ken,ken,ken,ken,ken,ken"
     );
 
     if (failures.length) {
