@@ -4,7 +4,13 @@ import { looksLikeRenderPostgres, readPostgresUrl } from "./pg-config";
 import { db, getDbPath, shutdownDatabase, usingPostgres } from "./index";
 import { hashPassword } from "../auth/passwords";
 import { autoAssignUnassigned } from "../services/assign";
-import { applyPause3MonthlyOnce, resetKenReplySlaOnce, resetStaffReplySlaOnce } from "../services/reply-sla";
+import { formatUtcTimestamp } from "../services/reply-sla-clock";
+import {
+  applyPause3MonthlyOnce,
+  resetBenjaminReplySlaOnce,
+  resetKenReplySlaOnce,
+  resetStaffReplySlaOnce,
+} from "../services/reply-sla";
 import { assignPinnedSourceThreadsOnce } from "../services/source-assign";
 import { notifyNewComment } from "../services/push";
 import { createStaffReply } from "../services/replies";
@@ -19,10 +25,11 @@ export const DEMO_PASSWORD = "Glorious2026!";
  * 可登入：五位管理員（eddie、tony、benjamin、vivian、raymond）+ 三位在職同事（wing、jason、ken）。
  * 全新資料庫插入次序係 eddie → wing → jason → tony → benjamin → vivian → ken → raymond，只影響 staff.id。
  * 登入係對住儲低嘅用戶名精確比對。同事用戶名一律儲小寫；已有「Raymond」會對齊做 raymond，同 Benjamin 一樣。
- * 自動派單唔包括 tony、vivian、raymond（見 assign.ts 用戶名名單，唔係因為 is_admin）。
- * benjamin 只係 2026-12-01 00:00（香港時間）之前唔參與；正正呢一刻起按 staff.id 加入 Jason 後面的輪流，is_admin 維持 1。
- * 輪流次序：Eddie → Wing → Jason → 其餘在職同事（按 staff.id，Ken 排喺 Jason 後面）。唔計未完成數。
- * 全新庫 Benjamin 的 staff.id 早過 Ken，所以加入之後 Benjamin 排喺 Ken 之前。唔好把 Ken 寫入優先名單。
+ * 自動派單唔包括 tony、benjamin、vivian、raymond（見 assign.ts 用戶名名單，唔係因為 is_admin）。
+ * benjamin 任何時間都唔參與公司輪流，is_admin 維持 1。唔會因為過咗 2026-12-01 再加入。
+ * 輪流次序：Eddie → Wing → 其餘在職、未排除同事（按 staff.id，Ken 排喺 Wing 後面）。唔計未完成數。
+ * Jason 用用戶名排除，而且第一次啟動會把現有帳號設做收藏、顯示名改成 Jason (ex-staff)。之後重啟唔會再改。
+ * 唔好把 Ken 寫入優先名單。已派畀 Benjamin 或 Jason 的留言唔會喺啟動時改負責人。
  * Eddie 都係管理員，但仍然參與自動派單。Raymond Chan 係管理員，唔參與自動派單。Ken 係同事（is_admin=0），會參與自動派單。
  * 舊種子收藏同事（kaixin、ming、mei、ho、yan、chun、sze、kit、yuki）唔再寫入。
  * 已有庫如果呢啲人仲喺 staff.id 5–13，啟動時會刪走（見 removeRetiredStaffById）。
@@ -662,6 +669,7 @@ function resetReplySlaOnceOnBoot(): void {
     );
   }
   resetKenReplySlaOnceOnBoot();
+  resetBenjaminReplySlaOnceOnBoot();
 }
 
 /**
@@ -675,7 +683,7 @@ function assignPinnedSourcesOnceOnBoot(): void {
   const result = assignPinnedSourceThreadsOnce();
   if (!result.applied) return;
   console.log(
-    `[boot] 已一次過將 ${result.reassigned} 則未完成的 360 CS 對話改入 Benjamin／Ken。${result.already} 則本來已經係其中一位，保持原負責人。已完成的對話唔會改派，亦唔會重開。唔會改回覆逾時次數或暫停，亦唔會推進公司輪流游標。呢次改派唔會再跑。`
+    `[boot] 已一次過將 ${result.reassigned} 則未完成、尚未係 Benjamin 或 Ken 的 360 CS 改派 Ken。${result.already} 則本來已經係其中一位，保持原負責人。已完成的對話唔會改派，亦唔會重開。唔會改回覆逾時次數或暫停，亦唔會推進公司輪流游標。呢次改派唔會再跑。`
   );
 }
 
@@ -693,6 +701,70 @@ function resetKenReplySlaOnceOnBoot(): void {
   }
   console.log(
     "[boot] 已一次過清走 Ken Kan 的回覆逾時次數、自動派單暫停同暫停輪次。同事名單會顯示逾時次數 0、自動派單輪候中。下一次累積 3 次先暫停 3 日，再犯同樣係 3 日。佢而家未記結果的未覆留言，會由之後第一次檢查重新計時，唔會即時補記逾時。其他同事唔會改。呢次歸零唔會再跑。"
+  );
+}
+
+/** 第一次啟動先把現有 Jason 設做收藏，並把顯示名改成 Jason (ex-staff)。唔好改呢個 key。 */
+export const JASON_EX_STAFF_ONCE_KEY = "staff_jason_ex_staff_20261206";
+
+/** 同事名單同帳號畫面顯示嘅名稱。登入用戶名仍然係 jason。 */
+export const JASON_EX_STAFF_DISPLAY_NAME = "Jason (ex-staff)";
+
+export interface JasonExStaffOnceResult {
+  applied: boolean;
+  /** 今次有沒有改到 jason 呢一列。帳號未存在就係 false，但標記仍然寫入。 */
+  updated: boolean;
+}
+
+/**
+ * 只改 username=jason 的 display_name 同 active。
+ * display_name 設成 Jason (ex-staff)。active 設 0（同事名單顯示收藏；收件箱要求在職，所以登入之後開唔到）。
+ * 唔改 username、is_admin、password_hash、留言負責人、已完成狀態或逾時紀錄。
+ * 標記寫入之後，重啟唔會再停用或再改顯示名，管理員之後重新啟用或改名會留低。
+ */
+export function markJasonExStaffOnce(): JasonExStaffOnceResult {
+  return db.transaction((): JasonExStaffOnceResult => {
+    const stamp = formatUtcTimestamp(new Date());
+    const claim = db
+      .prepare(`INSERT INTO app_boot_once (key, applied_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`)
+      .run(JASON_EX_STAFF_ONCE_KEY, stamp);
+    if (claim.changes !== 1) return { applied: false, updated: false };
+    const jason = db.prepare(`SELECT id FROM staff WHERE lower(username) = 'jason'`).get() as { id: number } | undefined;
+    if (!jason) return { applied: true, updated: false };
+    const result = db
+      .prepare(`UPDATE staff SET display_name = ?, active = 0 WHERE id = ?`)
+      .run(JASON_EX_STAFF_DISPLAY_NAME, jason.id);
+    return { applied: true, updated: result.changes === 1 };
+  })();
+}
+
+function markJasonExStaffOnceOnBoot(): void {
+  const result = markJasonExStaffOnce();
+  if (!result.applied) return;
+  if (!result.updated) {
+    console.log("[boot] Jason 帳號暫停已標記，但搵唔到 username=jason，未改任何同事。");
+    return;
+  }
+  console.log(
+    "[boot] 已一次過把 Jason（username=jason）設做收藏，顯示名改成 Jason (ex-staff)。登入用戶名、角色、密碼、已派留言同逾時紀錄唔會改。呢次唔會再跑；之後管理員重新啟用或改名，重啟都唔會覆蓋。"
+  );
+}
+
+/**
+ * 2026-12-06 一次過：只清 Benjamin 的逾時次數、暫停、暫停輪次，同逾時月報事件。
+ * 標記寫入 app_boot_once 之後，重啟唔會再清。其他同事唔會改。
+ * 未記結果的未覆留言由之後第一次檢查重新計，唔會喺啟動時改 reply_sla 的已記逾時。
+ * 唔改留言負責人，亦唔重開已完成。
+ */
+function resetBenjaminReplySlaOnceOnBoot(): void {
+  const result = resetBenjaminReplySlaOnce();
+  if (!result.applied) return;
+  if (result.staff === 0) {
+    console.log("[boot] Benjamin 的逾時歸零已標記，但搵唔到 username=benjamin，未改任何同事。");
+    return;
+  }
+  console.log(
+    "[boot] 已一次過清走 Benjamin 的回覆逾時次數、自動派單暫停、暫停輪次，以及逾時月報入面屬於佢的事件。其他同事唔會改。佢而家未記結果的未覆留言，會由之後第一次檢查重新計時，唔會即時補記逾時。已完成唔會重開，負責人唔會改。呢次歸零唔會再跑。"
   );
 }
 
@@ -721,6 +793,7 @@ export function syncStaffOnBoot(): void {
   if (Number(row.n) === 0) {
     console.log("[boot] staff 表係空，寫入同事同公司 WhatsApp 總機（唔寫示範留言）");
     seedStaff();
+    markJasonExStaffOnceOnBoot();
     resetReplySlaOnceOnBoot();
     shortenSevenDayPausesOnceOnBoot();
     assignPinnedSourcesOnceOnBoot();
@@ -735,6 +808,7 @@ export function syncStaffOnBoot(): void {
   ensureKenColleague();
   ensureCompanyWhatsAppLine();
   removeRetiredStaffById();
+  markJasonExStaffOnceOnBoot();
   resetReplySlaOnceOnBoot();
   shortenSevenDayPausesOnceOnBoot();
   assignPinnedSourcesOnceOnBoot();

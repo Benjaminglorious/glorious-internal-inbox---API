@@ -1,10 +1,14 @@
 /**
- * Benjamin 由 2026-12-01 00:00:00 Asia/Hong_Kong 起加入公司線輪流。
- * 用臨時 SQLite。牆鐘過咗截止都要用顯式時間，唔好靠「而家」。
+ * Benjamin 任何時間都唔參與公司線自動派單，而且仍然係管理員。
+ * 2026-12-01 00:00:00 Asia/Hong_Kong 曾經係佢加入輪流的開始。而家呢個時刻只係示範鎖鐘錨點。
+ * 360 CS 的新對話只派 Ken，用 cs360_assign_state，唔郁 auto_assign_state。
+ * 已經派咗給 Benjamin 的未完成對話保持。Ken 暫停都仍然派 Ken。
+ * 已派出去的未完成同已完成對話唔會改負責人、唔會重開。
+ *
+ * 用臨時 SQLite。牆鐘過咗舊截止都要用顯式時間，唔好靠「而家」先至證明排除。
  *
  * 正式庫形狀（staff-visibility 同一套 id）：Eddie 1、Wing 2、Jason 3、Tony 4、
  * Benjamin 14、Vivian 23、Ken 24、Raymond 25。
- * 其餘同事按 staff.id，所以 Benjamin 排喺 Jason 之後、Ken 之前。唔改 Eddie → Wing → Jason → Ken 的相對次序。
  */
 import fs from "fs";
 import os from "os";
@@ -33,13 +37,13 @@ function resetCursor(appDb: Database.Database): void {
 function cycle(
   appDb: Database.Database,
   assign: typeof import("../services/assign"),
-  now: Date,
+  now: Date | undefined,
   count: number
 ): string[] {
   resetCursor(appDb);
   const names: string[] = [];
   for (let i = 0; i < count; i += 1) {
-    const id = assign.pickNextAutoAssignStaffId(now);
+    const id = now ? assign.pickNextAutoAssignStaffId(now) : assign.pickNextAutoAssignStaffId();
     if (id == null) {
       names.push("none");
       continue;
@@ -69,6 +73,20 @@ function slaOf(
     .get(username) as { delay_count: number; suspended_until: string | null; n: number } | undefined;
 }
 
+function mainCursor(
+  appDb: Database.Database
+): { last_staff_id: number | null; last_username: string | null; version: number } | undefined {
+  return appDb
+    .prepare(`SELECT last_staff_id, last_username, version FROM auto_assign_state WHERE id = 1`)
+    .get() as { last_staff_id: number | null; last_username: string | null; version: number } | undefined;
+}
+
+function pairCursor(appDb: Database.Database): { last_username: string | null; version: number } | undefined {
+  return appDb.prepare(`SELECT last_username, version FROM cs360_assign_state WHERE id = 1`).get() as
+    | { last_username: string | null; version: number }
+    | undefined;
+}
+
 function insertDue(appDb: Database.Database, staffId: number, externalId: string, dueAt: string): void {
   const comment = appDb
     .prepare(
@@ -83,6 +101,15 @@ function insertDue(appDb: Database.Database, staffId: number, externalId: string
        VALUES (?, NULL, '2026-11-30 08:00:00', '2026-11-30 08:00:00', ?, 7200)`
     )
     .run(Number(comment.lastInsertRowid), dueAt);
+}
+
+function commentOf(
+  appDb: Database.Database,
+  externalId: string
+): { assignee_staff_id: number | null; status: string } | undefined {
+  return appDb
+    .prepare(`SELECT assignee_staff_id, status FROM comments WHERE external_id = ?`)
+    .get(externalId) as { assignee_staff_id: number | null; status: string } | undefined;
 }
 
 async function main(): Promise<number> {
@@ -107,6 +134,8 @@ async function main(): Promise<number> {
     const sla = require("../services/reply-sla") as typeof import("../services/reply-sla");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const wa = require("../services/whatsapp") as typeof import("../services/whatsapp");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const source = require("../services/source-assign") as typeof import("../services/source-assign");
     assign.setAutoAssignClock(null);
     sla.setReplySlaPush(() => {});
     appDb = dbMod.db;
@@ -114,16 +143,19 @@ async function main(): Promise<number> {
     const before = assign.autoAssignNow(-1);
     const at = assign.autoAssignNow(0);
     const after = assign.autoAssignNow(1000);
+    const later = assign.autoAssignNow(40 * 24 * 60 * 60 * 1000);
+    const companyOrder = "eddie,wing,ken";
     check(
-      "開始時間係 2026-12-01 00:00 香港時間",
+      "鎖鐘錨點仍然係 2026-12-01 00:00 香港時間，但唔再係 Benjamin 的資格閘",
       assign.benjaminCompanyLineStart().toISOString() === "2026-11-30T16:00:00.000Z" &&
         before.getTime() === at.getTime() - 1 &&
-        at.toISOString() === "2026-11-30T16:00:00.000Z"
+        at.toISOString() === "2026-11-30T16:00:00.000Z" &&
+        later.getTime() > at.getTime()
     );
     check(
-      "優先名單仍然只係 Eddie、Wing、Jason",
-      assign.AUTO_ASSIGN_PRIORITY_USERNAMES.join(",") === "eddie,wing,jason" &&
-        assign.AUTO_ASSIGN_EXCLUDED_USERNAMES.join(",") === "tony,vivian,raymond"
+      "優先名單只係 Eddie、Wing；Jason 同 Tony、Benjamin、Vivian、Raymond 一齊永久排除",
+      assign.AUTO_ASSIGN_PRIORITY_USERNAMES.join(",") === "eddie,wing" &&
+        assign.AUTO_ASSIGN_EXCLUDED_USERNAMES.join(",") === "tony,benjamin,vivian,raymond,jason"
     );
 
     const insertStaff = appDb.prepare(
@@ -142,9 +174,10 @@ async function main(): Promise<number> {
     for (const row of roster) insertStaff.run(...row);
 
     check(
-      "Benjamin 的 id 如果晚過 Ken，截止後就排喺 Ken 後面，唔會調亂前四位",
-      cycle(appDb, assign, after, 6).join(",") === "eddie,wing,jason,ken,benjamin,eddie" &&
-        cycle(appDb, assign, before, 5).join(",") === "eddie,wing,jason,ken,eddie"
+      "Benjamin 的 id 即使晚過 Ken，任何時刻都唔會排入公司輪流",
+      cycle(appDb, assign, before, 4).join(",") === "eddie,wing,ken,eddie" &&
+        cycle(appDb, assign, at, 4).join(",") === "eddie,wing,ken,eddie" &&
+        cycle(appDb, assign, later, 4).join(",") === "eddie,wing,ken,eddie"
     );
 
     appDb.prepare(`DELETE FROM staff WHERE username = 'benjamin'`).run();
@@ -158,31 +191,33 @@ async function main(): Promise<number> {
       ken: roleOf(appDb, "ken").is_admin,
     };
 
+    const excludedAt = (stamp: Date): boolean =>
+      assign.isAutoAssignExcluded("benjamin", stamp) &&
+      assign.isAutoAssignExcluded("Benjamin", stamp) &&
+      assign.isAutoAssignExcluded("tony", stamp) &&
+      assign.isAutoAssignExcluded("vivian", stamp) &&
+      assign.isAutoAssignExcluded("raymond", stamp) &&
+      assign.isAutoAssignExcluded("Raymond", stamp) &&
+      assign.isAutoAssignExcluded("eddie", stamp) === false &&
+      assign.isAutoAssignExcluded("ken", stamp) === false &&
+      assign.isAutoAssignExcluded("wing", stamp) === false;
     check(
-      "截止前一秒 Benjamin 排除；Tony、Vivian、Raymond 一直排除；Eddie、Ken 唔排除",
-      assign.isAutoAssignExcluded("benjamin", before) === true &&
-        assign.isAutoAssignExcluded("Benjamin", before) === true &&
-        assign.isBenjaminInCompanyLinePool(before) === false &&
-        assign.isAutoAssignExcluded("tony", before) === true &&
-        assign.isAutoAssignExcluded("vivian", before) === true &&
-        assign.isAutoAssignExcluded("raymond", before) === true &&
-        assign.isAutoAssignExcluded("Raymond", before) === true &&
-        assign.isAutoAssignExcluded("eddie", before) === false &&
-        assign.isAutoAssignExcluded("ken", before) === false
+      "舊截止前、正正截止、截止後同再後四十日，Benjamin 都排除；Eddie、Ken 唔排除",
+      excludedAt(before) && excludedAt(at) && excludedAt(after) && excludedAt(later)
     );
+    assign.setAutoAssignClock(() => at);
+    const lockedOut =
+      assign.isAutoAssignExcluded("benjamin") &&
+      assign.isAutoAssignExcluded("jason") &&
+      cycle(appDb, assign, undefined, 4).join(",") === "eddie,wing,ken,eddie";
+    assign.setAutoAssignClock(null);
     check(
-      "正正截止同之後 Benjamin 納入輪流，其他管理員排除不變",
-      assign.isAutoAssignExcluded("benjamin", at) === false &&
-        assign.isAutoAssignExcluded("benjamin", after) === false &&
-        assign.isBenjaminInCompanyLinePool(at) === true &&
-        assign.isAutoAssignExcluded("tony", at) === true &&
-        assign.isAutoAssignExcluded("vivian", after) === true &&
-        assign.isAutoAssignExcluded("raymond", after) === true &&
-        assign.isAutoAssignExcluded("eddie", after) === false
+      "鎖喺舊截止一刻，或者用真正牆鐘，預設而家都唔會派 Benjamin",
+      lockedOut && assign.isAutoAssignExcluded("benjamin") === true
     );
 
     check(
-      "截止前輪流仍係 Eddie → Wing → Jason → Ken，唔計 Eddie 手上未完成",
+      "公司輪流係 Eddie → Wing → Ken，唔計 Eddie 手上未完成，亦唔再插入 Benjamin 或 Jason",
       (() => {
         appDb!
           .prepare(
@@ -191,37 +226,37 @@ async function main(): Promise<number> {
              ) VALUES ('28car', 'open-eddie', '客', '未完成', 'open', 1, 'site_comment')`
           )
           .run();
-        return cycle(appDb!, assign, before, 8).join(",") === "eddie,wing,jason,ken,eddie,wing,jason,ken";
+        return (
+          cycle(appDb!, assign, before, 6).join(",") === "eddie,wing,ken,eddie,wing,ken" &&
+          cycle(appDb!, assign, at, 5).join(",") === `${companyOrder},eddie,wing` &&
+          cycle(appDb!, assign, after, 5).join(",") === `${companyOrder},eddie,wing` &&
+          cycle(appDb!, assign, later, 4).join(",") === `${companyOrder},eddie`
+        );
       })()
     );
 
-    resetCursor(appDb);
-    appDb
-      .prepare(
-        `INSERT INTO auto_assign_state (id, last_staff_id, last_username, version) VALUES (1, 14, 'benjamin', 0)`
-      )
-      .run();
-    const afterBenCursor = assign.pickNextAutoAssignStaffId(before);
-    const afterBenName = appDb.prepare(`SELECT username FROM staff WHERE id = ?`).get(afterBenCursor) as
-      | { username: string }
-      | undefined;
+    const cursorSkipsToKen = (stamp: Date): boolean => {
+      resetCursor(appDb!);
+      appDb!
+        .prepare(
+          `INSERT INTO auto_assign_state (id, last_staff_id, last_username, version) VALUES (1, 14, 'benjamin', 0)`
+        )
+        .run();
+      const picked = assign.pickNextAutoAssignStaffId(stamp);
+      const name = appDb!.prepare(`SELECT username FROM staff WHERE id = ?`).get(picked) as { username: string } | undefined;
+      return name?.username === "ken";
+    };
     check(
-      "截止前游標停喺 Benjamin 就跳去下一個仍然符合資格的 Ken",
-      afterBenName?.username === "ken",
-      afterBenName?.username ?? String(afterBenCursor)
-    );
-
-    check(
-      "截止一刻同之後，正式庫 id 係 Eddie → Wing → Jason → Benjamin → Ken",
-      cycle(appDb, assign, at, 10).join(",") === "eddie,wing,jason,benjamin,ken,eddie,wing,jason,benjamin,ken" &&
-        cycle(appDb, assign, after, 5).join(",") === "eddie,wing,jason,benjamin,ken"
+      "游標停喺 Benjamin 就跳去下一個仍然符合資格的 Ken，舊截止前後都一樣",
+      cursorSkipsToKen(before) && cursorSkipsToKen(at) && cursorSkipsToKen(later)
     );
 
     const newbieId = 20;
     insertStaff.run(newbieId, "newbie", "新同事", 0);
     check(
-      "新同事仍然按 staff.id 插喺 Benjamin 同 Ken 之間",
-      cycle(appDb, assign, after, 6).join(",") === "eddie,wing,jason,benjamin,newbie,ken"
+      "新同事仍然按 staff.id 排喺 Jason 同 Ken 之間，Benjamin 唔會插隊",
+      cycle(appDb, assign, after, 5).join(",") === "eddie,wing,newbie,ken,eddie" &&
+        !cycle(appDb, assign, after, 8).includes("jason")
     );
     appDb.prepare(`UPDATE staff SET active = 0 WHERE username = 'newbie'`).run();
 
@@ -232,12 +267,9 @@ async function main(): Promise<number> {
       )
       .run();
     check(
-      "Ken 暫停時，截止前跳過佢並且仍然唔派 Benjamin",
-      cycle(appDb, assign, before, 4).join(",") === "eddie,wing,jason,eddie"
-    );
-    check(
-      "Ken 暫停時，截止後 Benjamin 補上，然後返 Eddie",
-      cycle(appDb, assign, after, 5).join(",") === "eddie,wing,jason,benjamin,eddie"
+      "Ken 暫停時跳過佢，而且仍然唔派 Benjamin",
+      cycle(appDb, assign, before, 4).join(",") === "eddie,wing,eddie,wing" &&
+        cycle(appDb, assign, after, 4).join(",") === "eddie,wing,eddie,wing"
     );
     appDb.prepare(`DELETE FROM staff_reply_sla`).run();
     appDb
@@ -246,15 +278,23 @@ async function main(): Promise<number> {
          VALUES (14, 0, '2026-11-01 00:00:00', '2999-01-01 00:00:00', 1, '2026-11-01 00:00:00')`
       )
       .run();
+    const benPausedOverview = sla.loadStaffSlaOverview(after).get(14);
+    const benPausedOwn = sla.ownSlaStatus(14, after);
     check(
-      "Benjamin 暫停未到期就跳過，Ken 照接 Jason 後面",
-      cycle(appDb, assign, after, 5).join(",") === "eddie,wing,jason,ken,eddie"
+      "Benjamin 公司線暫停未到期都唔會獲派；名單顯示不參與，唔當輪候中的暫停",
+      cycle(appDb, assign, after, 5).join(",") === "eddie,wing,ken,eddie,wing" &&
+        benPausedOverview?.poolExcluded === true &&
+        benPausedOverview.suspendedUntil != null &&
+        benPausedOwn.suspended === false &&
+        benPausedOwn.banner == null &&
+        roleOf(appDb, "benjamin").is_admin === 1
     );
     appDb.prepare(`UPDATE staff SET active = 0 WHERE username = 'benjamin'`).run();
     check(
-      "Benjamin 停用就唔會因為過咗截止而獲派",
-      cycle(appDb, assign, after, 5).join(",") === "eddie,wing,jason,ken,eddie" &&
-        !cycle(appDb, assign, after, 8).includes("benjamin")
+      "Benjamin 停用都唔會獲派",
+      cycle(appDb, assign, after, 5).join(",") === "eddie,wing,ken,eddie,wing" &&
+        !cycle(appDb, assign, later, 8).includes("benjamin") &&
+        !cycle(appDb, assign, later, 8).includes("jason")
     );
     appDb.prepare(`UPDATE staff SET active = 1 WHERE username = 'benjamin'`).run();
     appDb.prepare(`DELETE FROM staff_reply_sla`).run();
@@ -284,12 +324,46 @@ async function main(): Promise<number> {
       return names;
     };
     check(
-      "公司總機截止前仍係 Eddie → Wing → Jason → Ken",
-      companyNames(before, "100", 5).join(",") === "eddie,wing,jason,ken,eddie"
+      "公司總機喺舊截止前、截止一刻同之後都係 Eddie → Wing → Ken",
+      companyNames(before, "100", 5).join(",") === "eddie,wing,ken,eddie,wing" &&
+        companyNames(at, "200", 5).join(",") === "eddie,wing,ken,eddie,wing" &&
+        companyNames(later, "300", 4).join(",") === `${companyOrder},eddie`
     );
+
+    appDb
+      .prepare(
+        `INSERT INTO comments (
+           source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+         ) VALUES ('28car', 'kept-open-145', '客', '公司線已派', 'open', 14, 'site_comment')`
+      )
+      .run();
+    appDb
+      .prepare(
+        `INSERT INTO comments (
+           source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+         ) VALUES ('28car', 'kept-done-145', '客', '已完成', 'done', 14, 'site_comment')`
+      )
+      .run();
+    const blank = appDb
+      .prepare(
+        `INSERT INTO comments (
+           source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+         ) VALUES ('28car', 'still-blank', '客', '未派', 'open', NULL, 'site_comment')`
+      )
+      .run();
+    const filled = assign.autoAssignUnassigned(after);
+    const blankRow = appDb.prepare(`SELECT assignee_staff_id FROM comments WHERE id = ?`).get(Number(blank.lastInsertRowid)) as {
+      assignee_staff_id: number | null;
+    };
     check(
-      "公司總機截止後係 Eddie → Wing → Jason → Benjamin → Ken",
-      companyNames(at, "200", 5).join(",") === "eddie,wing,jason,benjamin,ken"
+      "已派給 Benjamin 的未完成同已完成維持原負責人，未派的先至入公司輪流而且唔係 Benjamin",
+      filled === 1 &&
+        commentOf(appDb, "kept-open-145")?.assignee_staff_id === 14 &&
+        commentOf(appDb, "kept-open-145")?.status === "open" &&
+        commentOf(appDb, "kept-done-145")?.assignee_staff_id === 14 &&
+        commentOf(appDb, "kept-done-145")?.status === "done" &&
+        blankRow.assignee_staff_id != null &&
+        blankRow.assignee_staff_id !== 14
     );
 
     appDb.prepare(`DELETE FROM comment_replies`).run();
@@ -319,7 +393,7 @@ async function main(): Promise<number> {
     const beforeScan = sla.scanReplySla(before);
     const benBeforeSla = slaOf(appDb, "benjamin");
     check(
-      "截止前 Benjamin 逾時 3 次只記次數，唔暫停公司輪流",
+      "舊截止前 Benjamin 逾時 3 次只記次數，唔暫停",
       beforeScan.delays === 3 &&
         benBeforeSla?.delay_count === 3 &&
         benBeforeSla.suspended_until == null &&
@@ -338,12 +412,14 @@ async function main(): Promise<number> {
     const tonyAfter = slaOf(appDb, "tony");
     const wingAfter = slaOf(appDb, "wing");
     const pauseUntil = formatUtcTimestamp(new Date(at.getTime() + REPLY_SLA_SUSPEND_MS));
+    const benOverview = sla.loadStaffSlaOverview(at).get(benjaminId);
     check(
-      "截止後 Benjamin 同 Wing 一樣累積 3 次就暫停 3 日，Tony 仍然只記次數",
+      "過咗舊截止，Benjamin 同 Tony 一樣只記次數，唔暫停；Wing 仍然 3 次就暫停 3 日。換月會先把進行中次數歸零",
       afterScan.delays === 9 &&
-        benAfter?.delay_count === 0 &&
-        benAfter.suspended_until === pauseUntil &&
-        Number(benAfter.n) === 1 &&
+        benAfter?.delay_count === 3 &&
+        benAfter.suspended_until == null &&
+        Number(benAfter.n) === 0 &&
+        benOverview?.poolExcluded === true &&
         wingAfter?.delay_count === 0 &&
         wingAfter.suspended_until === pauseUntil &&
         Number(wingAfter.n) === 1 &&
@@ -358,9 +434,297 @@ async function main(): Promise<number> {
 
     const pausedCycle = cycle(appDb, assign, at, 4);
     check(
-      "Benjamin 暫停期間公司輪流跳過佢，Ken 仍接住 Jason",
-      pausedCycle.join(",") === "eddie,jason,ken,eddie",
+      "Wing 暫停期間公司輪流跳過佢，Benjamin 同 Jason 都唔會補上",
+      pausedCycle.join(",") === "eddie,ken,eddie,ken" && !pausedCycle.includes("benjamin") && !pausedCycle.includes("jason"),
       pausedCycle.join(",")
+    );
+    appDb.prepare(`DELETE FROM staff_reply_sla`).run();
+    check(
+      "暫停清走之後公司輪流返回 Eddie → Wing → Ken",
+      cycle(appDb, assign, later, 4).join(",") === `${companyOrder},eddie`
+    );
+
+    appDb.prepare(`DELETE FROM cs360_assign_state`).run();
+    appDb.prepare(`DELETE FROM auto_assign_state`).run();
+    const keptOpen = source.resolve360CsAssignee({
+      currentAssignee: benjaminId,
+      status: "open",
+      customerTexts: ["360 CS 幾多錢"],
+      now: after,
+    });
+    const keptDone = source.resolve360CsAssignee({
+      currentAssignee: benjaminId,
+      status: "done",
+      customerTexts: ["360 Challenge Stradale"],
+      now: after,
+    });
+    check(
+      "已是 Benjamin 的未完成 360 CS 保持，已完成唔當配對；新派單只會係 Ken",
+      source.CS360_PAIR_USERNAMES.join(",") === "benjamin,ken" &&
+        source.CS360_ASSIGN_USERNAME === "ken" &&
+        keptOpen.matched === true &&
+        keptOpen.staffId === benjaminId &&
+        keptDone.matched === false &&
+        pairCursor(appDb) == null &&
+        mainCursor(appDb) == null
+    );
+
+    const routeName = (input: Parameters<typeof wa.routeWhatsAppInbound>[0]): string => {
+      const routed = wa.routeWhatsAppInbound(input);
+      if (!routed.ok || routed.assigneeStaffId == null) return routed.ok ? "unassigned" : routed.error;
+      const row = appDb!.prepare(`SELECT username FROM staff WHERE id = ?`).get(routed.assigneeStaffId) as
+        | { username: string }
+        | undefined;
+      return row?.username ?? "missing";
+    };
+    const pairNames = [
+      routeName({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85295550001",
+        body: "360 CS 幾多錢",
+        externalId: "wamid.cs-text-1",
+      }),
+      routeName({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85295550002",
+        body: "短連結入嚟",
+        externalId: "wamid.cs-fbme",
+        metaPostPermalink: `https://fb.me/${source.FERRARI_360_CS_FB_ME_PATH}`,
+        originSite: "facebook",
+      }),
+      routeName({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85295550003",
+        body: "只有廣告編號",
+        externalId: "wamid.cs-ctwa",
+        metaPostId: source.FERRARI_360_CS_CTWA_SOURCE_ID,
+        originSite: "facebook",
+      }),
+    ];
+    const pairAfterThree = pairCursor(appDb);
+    const mainAfterPair = mainCursor(appDb);
+    check(
+      "新的 360 CS 三則都派 Ken，而且唔寫公司輪流游標",
+      pairNames.join(",") === "ken,ken,ken" &&
+        pairAfterThree?.last_username === "ken" &&
+        pairAfterThree.version === 3 &&
+        mainAfterPair == null,
+      pairNames.join(",")
+    );
+
+    const bare = routeName({
+      toPhone: COMPANY_WHATSAPP_PHONE,
+      fromPhone: "85295550004",
+      body: "想問 360",
+      externalId: "wamid.cs-bare",
+    });
+    const caption = routeName({
+      toPhone: COMPANY_WHATSAPP_PHONE,
+      fromPhone: "85295550005",
+      body: "普通查詢",
+      externalId: "wamid.cs-caption",
+      metaPostCaption: "Ferrari 360 Challenge Stradale Rosso",
+    });
+    const mainAfterCompany = mainCursor(appDb);
+    const pairAfterCompany = pairCursor(appDb);
+    check(
+      "光是 360 同 caption 仍然走公司輪流，由 Eddie 開始，配對游標唔推進",
+      bare === "eddie" &&
+        caption === "wing" &&
+        mainAfterCompany?.last_username === "wing" &&
+        mainAfterCompany.version === 2 &&
+        pairAfterCompany?.last_username === "ken" &&
+        pairAfterCompany.version === 3
+    );
+
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla (staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at)
+         VALUES (14, 2, '2026-12-02 00:00:00', '2999-01-01 00:00:00', 1, '2026-12-02 00:00:00')`
+      )
+      .run();
+    const preferKen = routeName({
+      toPhone: COMPANY_WHATSAPP_PHONE,
+      fromPhone: "85295550006",
+      body: "360-CS",
+      externalId: "wamid.cs-prefer-ken",
+    });
+    const preferCursor = pairCursor(appDb);
+    const preferMain = mainCursor(appDb);
+    check(
+      "Benjamin 暫停時新的 360 CS 仍然派 Ken，唔改逾時次數，亦唔推進公司游標",
+      preferKen === "ken" &&
+        preferCursor?.last_username === "ken" &&
+        preferCursor.version === 4 &&
+        preferMain?.version === 2 &&
+        preferMain.last_username === "wing" &&
+        slaOf(appDb, "benjamin")?.delay_count === 2 &&
+        slaOf(appDb, "benjamin")?.suspended_until === "2999-01-01 00:00:00"
+    );
+
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla (staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at)
+         VALUES (24, 4, '2026-12-02 00:00:00', '2999-01-01 00:00:00', 1, '2026-12-02 00:00:00')`
+      )
+      .run();
+    const bothNames = [
+      routeName({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85295550007",
+        body: "想問 360 challenge stradale",
+        externalId: "wamid.cs-both-1",
+      }),
+      routeName({
+        toPhone: COMPANY_WHATSAPP_PHONE,
+        fromPhone: "85295550008",
+        body: "360CS",
+        externalId: "wamid.cs-both-2",
+      }),
+    ];
+    const bothCursor = pairCursor(appDb);
+    const bothMain = mainCursor(appDb);
+    check(
+      "Ken 暫停都仍然只派 Ken，公司游標同逾時次數都唔變",
+      bothNames.join(",") === "ken,ken" &&
+        bothCursor?.last_username === "ken" &&
+        bothCursor.version === 6 &&
+        bothMain?.version === 2 &&
+        bothMain.last_username === "wing" &&
+        slaOf(appDb, "benjamin")?.delay_count === 2 &&
+        slaOf(appDb, "ken")?.delay_count === 4,
+      bothNames.join(",")
+    );
+    check(
+      "Ken 暫停時公司輪流跳過佢，Benjamin 的暫停唔會令佢回到公司線",
+      cycle(appDb, assign, after, 4).join(",") === "eddie,wing,eddie,wing"
+    );
+
+    appDb
+      .prepare(
+        `INSERT INTO whatsapp_lines (phone_e164, display_label, kind, staff_id, is_active)
+         VALUES ('85262220002', 'Wing 私人', 'staff', 2, 1)`
+      )
+      .run();
+    const personalBeforePair = pairCursor(appDb);
+    const personalBeforeMain = mainCursor(appDb);
+    const personal = routeName({
+      toPhone: "85262220002",
+      fromPhone: "85295550009",
+      body: "360 Challenge Stradale 價錢",
+      externalId: "wamid.cs-personal",
+      metaPostPermalink: `https://fb.me/${source.FERRARI_360_CS_FB_ME_PATH}`,
+      metaPostId: source.FERRARI_360_CS_CTWA_SOURCE_ID,
+    });
+    const personalPair = pairCursor(appDb);
+    const personalMain = mainCursor(appDb);
+    check(
+      "個人 WhatsApp 的 360 CS 留喺綁定同事，兩個游標都唔推進",
+      personal === "wing" &&
+        personalPair?.last_username === personalBeforePair?.last_username &&
+        personalPair?.version === personalBeforePair?.version &&
+        personalMain?.last_username === personalBeforeMain?.last_username &&
+        personalMain?.version === personalBeforeMain?.version
+    );
+
+    appDb.prepare(`DELETE FROM staff_reply_sla`).run();
+    appDb
+      .prepare(
+        `INSERT INTO comments (
+           source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+         ) VALUES
+           ('whatsapp', 'kept-after-open', '客', '12 月公司線已派', 'open', 14, 'whatsapp_click'),
+           ('whatsapp', 'kept-360-open', '客', '360 CS 已派', 'open', 14, 'whatsapp_click'),
+           ('whatsapp', 'kept-after-done', '客', '已完成唔重開', 'done', 14, 'whatsapp_click')`
+      )
+      .run();
+    const reshuffleBoot = appDb
+      .prepare(`SELECT key FROM app_boot_once WHERE key = ?`)
+      .get(source.CS360_PAIR_ONCE_KEY) as { key: string } | undefined;
+    const filledAgain = assign.autoAssignUnassigned(later);
+    check(
+      "360 CS 同公司輪流之後，已派給 Benjamin 的對話仍然唔改、已完成唔重開，亦冇新的一次過改派",
+      reshuffleBoot == null &&
+        filledAgain === 0 &&
+        commentOf(appDb, "kept-after-open")?.assignee_staff_id === 14 &&
+        commentOf(appDb, "kept-after-open")?.status === "open" &&
+        commentOf(appDb, "kept-360-open")?.assignee_staff_id === 14 &&
+        commentOf(appDb, "kept-360-open")?.status === "open" &&
+        commentOf(appDb, "kept-after-done")?.assignee_staff_id === 14 &&
+        commentOf(appDb, "kept-after-done")?.status === "done" &&
+        commentOf(appDb, "wamid.cs-text-1")?.assignee_staff_id === 24 &&
+        commentOf(appDb, "wamid.cs-bare")?.assignee_staff_id === 1
+    );
+    check(
+      "清走暫停之後公司輪流仍然係 Eddie → Wing → Ken",
+      cycle(appDb, assign, later, 6).join(",") === "eddie,wing,ken,eddie,wing,ken"
+    );
+
+    resetCursor(appDb);
+    appDb
+      .prepare(
+        `INSERT INTO auto_assign_state (id, last_staff_id, last_username, version) VALUES (1, 3, 'jason', 0)`
+      )
+      .run();
+    const afterJasonCursor = assign.pickNextAutoAssignStaffId(later);
+    const afterJasonName = appDb.prepare(`SELECT username FROM staff WHERE id = ?`).get(afterJasonCursor) as
+      | { username: string }
+      | undefined;
+    const jasonTicket = appDb
+      .prepare(
+        `INSERT INTO comments (
+           source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+         ) VALUES ('28car', 'kept-jason-open', '客', 'Jason 已派', 'open', 3, 'site_comment')`
+      )
+      .run();
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla (staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at)
+         VALUES (3, 2, '2026-12-01 00:00:00', '2999-03-01 00:00:00', 1, '2026-12-01 00:00:00')`
+      )
+      .run();
+    const jasonBefore = appDb
+      .prepare(`SELECT username, display_name, is_admin, active, password_hash FROM staff WHERE id = 3`)
+      .get() as { username: string; display_name: string; is_admin: number; active: number; password_hash: string };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const seedMod = require("../db/seed") as typeof import("../db/seed");
+    const pausedJason = seedMod.markJasonExStaffOnce();
+    const jasonAfter = appDb
+      .prepare(`SELECT username, display_name, is_admin, active, password_hash FROM staff WHERE id = 3`)
+      .get() as { username: string; display_name: string; is_admin: number; active: number; password_hash: string };
+    const jasonSla = slaOf(appDb, "jason");
+    check(
+      "游標停喺 Jason 就跳去 Ken；第一次啟動把顯示名改成 Jason (ex-staff) 並收藏，唔改用戶名、角色、密碼、已派留言或逾時",
+      afterJasonName?.username === "ken" &&
+        pausedJason.applied === true &&
+        pausedJason.updated === true &&
+        jasonBefore.username === "jason" &&
+        jasonAfter.username === "jason" &&
+        jasonAfter.display_name === "Jason (ex-staff)" &&
+        jasonAfter.active === 0 &&
+        jasonAfter.is_admin === jasonBefore.is_admin &&
+        jasonAfter.is_admin === 0 &&
+        jasonAfter.password_hash === jasonBefore.password_hash &&
+        commentOf(appDb, "kept-jason-open")?.assignee_staff_id === 3 &&
+        commentOf(appDb, "kept-jason-open")?.status === "open" &&
+        jasonSla?.delay_count === 2 &&
+        jasonSla.suspended_until === "2999-03-01 00:00:00" &&
+        Number(jasonTicket.lastInsertRowid) > 0,
+      JSON.stringify({ afterJasonName, pausedJason, jasonAfter, jasonSla })
+    );
+    appDb.prepare(`UPDATE staff SET display_name = 'Jason Restored', active = 1 WHERE username = 'jason'`).run();
+    const pausedAgain = seedMod.markJasonExStaffOnce();
+    const jasonKeptEdit = appDb
+      .prepare(`SELECT display_name, active, is_admin FROM staff WHERE username = 'jason'`)
+      .get() as { display_name: string; active: number; is_admin: number };
+    check(
+      "Jason 的收藏同顯示名只寫一次，管理員之後重新啟用或改名，再跑都唔會覆蓋",
+      pausedAgain.applied === false &&
+        jasonKeptEdit.display_name === "Jason Restored" &&
+        jasonKeptEdit.active === 1 &&
+        jasonKeptEdit.is_admin === 0 &&
+        assign.isAutoAssignExcluded("jason") === true &&
+        !cycle(appDb, assign, later, 6).includes("jason")
     );
 
     check(
@@ -370,7 +734,8 @@ async function main(): Promise<number> {
         roleOf(appDb, "eddie").is_admin === adminBefore.eddie &&
         roleOf(appDb, "vivian").is_admin === 1 &&
         roleOf(appDb, "raymond").is_admin === 1 &&
-        roleOf(appDb, "ken").is_admin === 0
+        roleOf(appDb, "ken").is_admin === 0 &&
+        roleOf(appDb, "wing").is_admin === 0
     );
   } finally {
     try {
@@ -391,7 +756,7 @@ async function main(): Promise<number> {
     console.error(`\n${failures.length} 項失敗`);
     return 1;
   }
-  console.log("\nBenjamin 公司線輪流時間閘通過");
+  console.log("\nBenjamin 不再參與公司線同新的 360 CS，已派對話維持通過");
   return 0;
 }
 

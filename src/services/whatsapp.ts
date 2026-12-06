@@ -511,7 +511,7 @@ function resolveAssignment(
     return { outcome: "staff", assigneeStaffId: staff.id, line };
   }
 
-  // 公司總機：360 CS 只喺 Benjamin／Ken 之間派，唔推進公司輪流。同事個人線路唔經呢度。
+  // 公司總機：360 CS 的新對話只派 Ken，唔推進公司輪流。同事個人線路唔經呢度。
   // 已完成保持原負責人。呼叫方如果已經決定重開，nextStatus 會係 open，先至改派。
   // 配對冇在職同事時，新對話留未派，已有負責人就保持，唔落入公司輪流。
   const status = nextStatus ?? existing?.status ?? "open";
@@ -555,7 +555,7 @@ function resolveAssignment(
   return { outcome: "company", assigneeStaffId: staffId, line };
 }
 
-/** 公司總機上，未完成的 360 CS 改入 Benjamin／Ken。已完成唔郁。同事個人線路唔叫呢個。 */
+/** 公司總機上，未完成的新 360 CS 派 Ken。已經係 Benjamin 或 Ken 就保持。已完成唔郁。 */
 function storePinnedAssignee(commentId: number, staffId: number): void {
   db.prepare(
     `UPDATE comments
@@ -585,12 +585,12 @@ function rememberReferralPost(
  * 將一則打去某條 WhatsApp 線路嘅訊息入庫並派單。
  *
  * - 同事個人線路 → 派畀綁定同事
- * - 公司總機 → pickNextAutoAssignStaffId（輪流：Eddie → Wing → Jason → 其餘按 staff id；唔計未完成數。Tony、Vivian、Raymond 唔參與。Benjamin 由 2026-12-01 00:00 香港時間起按 staff id 參與。Ken 會參與）
- * - 公司總機如果係 360 CS（指定 Reel，包括 fb.me 短路徑同 CTWA source_id，或者客戶句子問 360 CS），只喺 Benjamin／Ken 之間派，唔經公司輪流。同事個人線路仍然派畀綁定同事。
+ * - 公司總機 → pickNextAutoAssignStaffId（輪流：Eddie → Wing → 其餘按 staff id；唔計未完成數。Tony、Benjamin、Vivian、Raymond、Jason 唔參與。Ken 會參與）
+ * - 公司總機如果係 360 CS（指定 Reel，包括 fb.me 短路徑同 CTWA source_id，或者客戶句子問 360 CS），新對話只派 Ken，唔經公司輪流。Ken 暫停都仍然派 Ken。同事個人線路仍然派畀綁定同事。
  * - 未知／已停用線路 → 入庫為未派，並寫 log
  *
  * 有 externalId 時以佢做冪等鍵。冇則用 wa:{to}:{from} 合成一條對話，新內容會附加，
- * 公司總機一般唔會因為後續訊息而改派。新的 360 CS（來源或客戶句子）會把未完成、而且而家唔係 Benjamin／Ken 的對話改入配對。已經係其中一位就保持。
+ * 公司總機一般唔會因為後續訊息而改派。新的 360 CS（來源或客戶句子）會把未完成、而且而家唔係 Benjamin／Ken 的對話改派 Ken。已經係其中一位就保持。
  * 同事線路每次都會對齊綁定同事。
  * 另外把寄件 wa_id 同收件線路寫入 wa_from_phone／wa_to_phone，畀公司線出站用。
  * 同一個客戶電話如果已經有未完成對話，新嘅 wamid 會併入嗰個 ID。

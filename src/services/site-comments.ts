@@ -162,8 +162,8 @@ export function cleanMetaPostCaption(value: unknown): string | null {
 }
 
 /**
- * 360 CS 的新對話只喺 Benjamin／Ken 之間派，唔推進公司輪流。
- * 唔係 360 CS 先至用公司輪流。配對兩位都未在職就唔落入公司輪流（留未派）。
+ * 360 CS 的新對話只派 Ken，唔推進公司輪流。
+ * 唔係 360 CS 先至用公司輪流。Ken 未在職就唔落入公司輪流（留未派），亦唔改派 Benjamin。
  */
 function assigneeForNewThread(
   metaPostId: string | null,
@@ -181,7 +181,7 @@ function assigneeForNewThread(
   return pickNextAutoAssignStaffId();
 }
 
-/** 未完成對話如果係 360 CS，改入 Benjamin／Ken。已經係其中一位就保持。已完成唔郁。 */
+/** 未完成對話如果係 360 CS 而且而家唔係 Benjamin／Ken，改派 Ken。已經係其中一位就保持。已完成唔郁。 */
 function place360CsOpenThread(
   commentId: number,
   currentAssignee: number | null,
@@ -209,7 +209,7 @@ function place360CsOpenThread(
  * 入庫網站／FB／IG 留言（intake_kind=site_comment，origin_site=NULL）。
  * 以 (source, external_id) 冪等：已存在則更新內容。
  * 新留言一般用輪流次序派單（唔計未完成數）。
- * 360 CS（指定 Reel，或者客戶句子問 360 CS／360 Challenge Stradale）只派畀 Benjamin 或 Ken，唔經公司輪流。
+ * 360 CS（指定 Reel，或者客戶句子問 360 CS／360 Challenge Stradale）的新對話只派 Ken，唔經公司輪流。
  * 已完成的對話唔會為咗改派而重開。跟進如果產品本身會重開，重開之後先至改派；產品保持已完成就唔改負責人。
  */
 export function upsertSiteComment(input: UpsertSiteCommentInput): UpsertSiteCommentResult {

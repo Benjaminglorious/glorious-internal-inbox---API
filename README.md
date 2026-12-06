@@ -65,6 +65,8 @@ npm run dev
 - **已有同事**（包括 Render Postgres）啟動時確保 Benjamin（`benjamin`）、Vivian（`vivian`）、Raymond Chan（`raymond`）係在職管理員，Ken Kan（`ken`）係在職同事（`is_admin=0`，參與公司線自動派單）：未有就新增並用示範密碼；用戶名不分大小寫，或者顯示名係 Benjamin／Vivian（或 Vivian …）／Raymond（或 Raymond …）／Ken Kan（或 Ken Kan …），就對齊同一列而唔另開帳號，唔改已有密碼。唔會降 Tony、Benjamin、Vivian、Eddie，亦唔改 Ken 做返管理員
 - **一次過重置**（`app_boot_once.key = staff_reply_sla_clear_20261120`，唔好改呢個 key）：第一次用呢個版本啟動時，清走全部同事而家嘅自動派單暫停同本輪逾時次數，並把 `suspensions_started` 未滿 1 的人設成 1。已經大於或等於 1 的輪次保留。呢個標記只會跑一次。`suspensions_started` 而家唔再決定暫停幾多日：每次累積 3 次逾時都暫停 **3 日**，再犯都係 3 日。唔會改 `reply_sla`、`reply_sla_epoch`、留言內容，唔會重開舊訊息時限，亦唔會補記逾時。標記寫入之後，之後每次重啟都唔會再清
 - **Ken Kan 一次過歸零**（`app_boot_once.key = staff_reply_sla_clear_ken_20261123`，唔好改呢個 key）：第一次用呢個版本啟動時，只清 Ken（`username=ken`）而家嘅逾時次數、自動派單暫停同暫停輪次（`suspensions_started` 設回 0）。同事名單會顯示逾時次數 **0**、自動派單 **輪候中**。下一次佢自己累積 3 次逾時先至再暫停 **3 日**，之後再犯同樣係 3 日，唔係 7 日。唔改密碼、角色、在職或派單次序，其他同事（包括 11 月 20 日已經記低的輪次）唔會改。已經記低達標、逾時或跳過的個案維持原紀錄。佢而家未記結果、仍未回覆的留言，要等啟動之後第一次回覆時限檢查（另有標記 `staff_reply_sla_rebaseline_ken_20261123`）先由嗰次檢查重新計時，唔會即時補記逾時或暫停派單。兩個標記寫入之後，之後每次重啟都唔會再清，亦唔會再推前時限
+- **Benjamin 一次過歸零**（`app_boot_once.key = staff_reply_sla_clear_benjamin_20261206`，唔好改呢個 key，亦唔好用 Ken 的 key）：第一次用呢個版本啟動時，只清 Benjamin（`username=benjamin`）而家嘅逾時次數、自動派單暫停同暫停輪次（`delay_count` 同 `suspensions_started` 設回 0，`suspended_from`／`suspended_until` 清走），並且刪走逾時月報（`staff_reply_sla_events`）入面屬於佢的全部事件，包括 12 月同更早。Eddie、Ken、Jason 同其他同事的事件、次數同暫停唔會改。唔改密碼、角色、在職、派單次序或留言負責人，亦唔重開已完成。已經記低達標、逾時或跳過的個案維持原紀錄。佢而家未記結果、仍未回覆的留言，要等啟動之後第一次回覆時限檢查（另有標記 `staff_reply_sla_rebaseline_benjamin_20261206`）先由嗰次檢查重新計時，唔會即時補記逾時。兩個標記寫入之後，之後每次重啟都唔會再清，亦唔會再推前時限
+- **Jason 帳號收藏**（`app_boot_once.key = staff_jason_ex_staff_20261206`，唔好改呢個 key）：第一次用呢個版本啟動時，只把現有 `username=jason` 的 `display_name` 改成 `Jason (ex-staff)`，並把 `active` 設 0。登入用戶名、`is_admin`、密碼、已派留言同逾時紀錄唔會改。同事名單顯示收藏。收藏帳號登入之後開唔到收件箱。標記寫入之後，重啟唔會再停用或再改名；管理員之後重新啟用或改顯示名會留低。公司線排除係用戶名名單，重新啟用都唔會再自動派單
 - **暫停一律 3 日，同每月逾時月報**（`app_boot_once.key = staff_reply_sla_pause3_monthly_20261123`，唔好改呢個 key）：第一次用呢個版本啟動時，如果有同事仲喺 7 日暫停（`suspensions_started` 大於或等於 2，而且暫停未到期），就由原本的開始時間改為 3 日。已經過咗 3 日或以上的，結束暫停並把該同事的 `delay_count` 歸零。原本已經係 3 日的暫停唔會縮。之後每次累積 3 次都暫停 3 日；暫停結束會把進行中次數歸零。每月 1 日 00:00（香港時間）先至把全部同事的進行中次數歸零，已經開始的暫停會行到原定到期。逾時事件由呢次上線起先記低（`staff_reply_sla_events`），唔會用舊的 `reply_sla` 補回上線前的月報。上線前已到期、尚未記結果的未覆個案，第一次以及之後的檢查都按原有計時規則重新計，唔會即時補記逾時。標記寫入之後，之後每次重啟都唔會再縮短暫停
 - **已有庫**如果 `staff.id` 5–13 冇 Eddie、Wing、Jason、Tony、Benjamin、Vivian、Ken、Raymond，啟動時會刪走呢個範圍（正式庫係舊收藏種子：張嘉欣、王明軒、陳美玲、何志豪、林雅雯、黃俊傑、鄭詩敏、吳家傑、趙雪兒）。留言留低，負責人改做未派。如果範圍入面有上述受保護同事，成個範圍唔刪
 - **唔會**寫示範 Facebook／IG／WhatsApp／28car 留言或觀察車盤
@@ -101,12 +103,12 @@ Glorious2026!
 |------|------|------|
 | Tony Chan | `tony` | 管理員 |
 | Eddie Lau | `eddie` | 管理員 |
-| Benjamin | `benjamin` | 管理員。2026-12-01 00:00（香港時間）起參與公司線自動派單，按 staff id 排喺 Jason 後面；呢刻之前唔參與。唔會降做同事 |
+| Benjamin | `benjamin` | 管理員（同 Tony：唔參與公司線自動派單，新的 360 CS 亦唔再派畀佢）。唔會降做同事 |
 | Vivian | `vivian` | 管理員（同 Tony：唔參與公司線自動派單） |
 | Raymond Chan | `raymond` | 管理員（同 Tony：唔參與公司線自動派單） |
-| Ken Kan | `ken` | 同事（參與公司線自動派單，排喺 Jason 後面，同其他新同事按 staff id） |
+| Ken Kan | `ken` | 同事（參與公司線自動派單，排喺 Jason 後面。新的 360 CS 只派畀佢，暫停都仍然派佢） |
 | Wing Cheng | `wing` | 同事 |
-| Jason Cheng | `jason` | 同事 |
+| Jason (ex-staff) | `jason` | 同事，帳號收藏（`active=0`）。登入用戶名仍然係 `jason`。唔參與任何新的自動派單；即使之後重新啟用都唔會再入公司線，除非改排除名單 |
 
 舊收藏種子（`kaixin` `ming` `mei` `ho` `yan` `chun` `sze` `kit` `yuki`）唔再寫入。正式庫如果佢哋仲喺 `staff.id` 5–13，下次啟動會刪走，同事名單唔再顯示。
 
@@ -117,7 +119,8 @@ Glorious2026!
 | 角色 | 登入 | 睇留言 | 回覆／改狀態 | 改派 |
 |------|------|--------|----------------|------|
 | 管理員（`tony`、`eddie`、`benjamin`、`vivian`、`raymond`） | 可以 | 全部，包括未派 | 任何一則 | 可以 |
-| 在職同事（`wing`、`jason`、`ken`） | 可以 | 只係 `assignee_staff_id` 等於自己 | 只係自己負責嗰啲 | 唔可以（403） |
+| 在職同事（`wing`、`ken`） | 可以 | 只係 `assignee_staff_id` 等於自己 | 只係自己負責嗰啲 | 唔可以（403） |
+| 收藏（`jason`，`active=0`） | 登入之後開唔到收件箱 | — | — | — |
 | 收藏（`active=0`） | 唔可以 | — | — | — |
 
 在職同事同管理員都只可以改**自己**嘅密碼（`/password`）。冇人可以喺呢個頁面改其他人嘅密碼。
@@ -433,7 +436,7 @@ Seed 會寫入公司總機：
 `routeWhatsAppInbound({ toPhone, fromPhone, body, externalId })`（`src/services/whatsapp.ts`）：
 
 1. **同事個人號**（`kind = staff` 而且啟用）→ 該對話／留言自動派畀綁定嘅同事。
-2. **公司總機 `85221740001`** → 按固定輪流派畀下一位在職同事：**Eddie → Wing → Jason → 其餘在職同事（按 staff id，排喺 Jason 後面）**。唔會計未完成（open + in_progress）數量。游標存在 `auto_assign_state`，重啟同多個 instance 都沿用上一位。**Tony、Vivian、Raymond 唔參與自動派單**（管理員仍然可以人手改派畀佢哋）。**Benjamin 由 2026-12-01 00:00（香港時間）起參與**，唔入 Eddie／Wing／Jason 優先名單，按 staff id 排喺 Jason 後面，而且仍然係管理員；呢刻之前唔參與。全新庫同正式庫形狀都係 Benjamin 的 staff id 早過 Ken，所以加入之後係 Jason 之後、Ken 之前。Ken 會參與，排喺 Jason 後面。Eddie 都係管理員，但仍然參與。Raymond 都係管理員，但唔參與。如果上一位已停用、被排除或不存在，就由次序入面下一位仍然符合資格嘅同事接。未有游標時由 Eddie（或第一位符合資格嘅同事）開始。
+2. **公司總機 `85221740001`** → 按固定輪流派畀下一位在職同事：**Eddie → Wing → 其餘在職、未排除同事（按 staff id，排喺 Wing 後面）**。唔會計未完成（open + in_progress）數量。游標存在 `auto_assign_state`，重啟同多個 instance 都沿用上一位。**Tony、Benjamin、Vivian、Raymond、Jason 唔參與自動派單**（管理員仍然可以人手改派）。Benjamin 仍然係管理員。Jason 的登入用戶名仍然係 `jason`，顯示名係 `Jason (ex-staff)`，帳號收藏。Ken 會參與，排喺 Wing 後面。Eddie 都係管理員，但仍然參與。如果上一位已停用、被排除或不存在，就由次序入面下一位仍然符合資格嘅同事接。未有游標時由 Eddie（或第一位符合資格嘅同事）開始。公司總機如果係 360 CS（指定 Reel，包括 fb.me 同 CTWA，或者客戶自己的句子問 360 CS／360 Challenge Stradale），新對話只派 Ken，用 `cs360_assign_state`，唔推進公司輪流。Ken 暫停都仍然派 Ken，唔會改派 Benjamin。已經派咗給 Benjamin 的對話維持原負責人。光是「360」或者 caption 唔算。同事個人號仍然派畀綁定同事。
 3. **未知或已停用號碼** → 仍然入庫（來源 `whatsapp`、狀態未處理），但**未派單**，並喺伺服器 log 記一筆。綁定同事已停用時同樣未派。
 
 有 `external_id` 時用佢做冪等鍵（webhook 重試唔會開新留言，亦唔會改走公司總機已派嘅同事）。冇 `external_id` 時，同一對「收件線路 + 寄件人」合成一條對話，新內容會附加。
@@ -575,7 +578,7 @@ Verify token = `WEBHOOK_VERIFY_TOKEN`。
 
 本地預設 SQLite（`better-sqlite3`），檔案喺 `data/inbox.db`（已加入 `.gitignore`）。設定 `DATABASE_URL` 或 `POSTGRES_URL` 就改用 PostgreSQL（`pg`，參數化查詢）。正式環境用 Render Postgres，見上面「Render」。兩種庫都係開機時對齊 schema。
 
-派單規則（seed／未指派留言／公司 WhatsApp 總機／網站留言）：**固定輪流，唔計未完成數**。次序係 **Eddie → Wing → Jason → 其餘 `active=1` 同事（按 staff id，排喺 Jason 後面）**。上一位寫入 `auto_assign_state`（`last_staff_id`、`last_username`）。**Tony（`username=tony`）、Vivian（`username=vivian`）、Raymond Chan（`username=raymond`）唔參與自動派單**，即使在職。**Benjamin（`username=benjamin`）由 2026-12-01 00:00:00 Asia/Hong_Kong 起參與**，之前唔參與；參與之後仍然係管理員，次序按 staff id（正式庫 id 14，早過 Ken，所以排喺 Jason 之後、Ken 之前）。Ken Kan（`username=ken`）係同事，會參與。排除係用戶名名單，唔係所有管理員（Eddie 仍然參與）。收藏（`active=0`）唔會被派單，亦登入唔到。優先名單係 `eddie`、`wing`、`jason`；Ken、Benjamin（截止之後）同其他在職同事排喺 Jason 後面（按 staff id）。管理員可以人手改派，包括派畀 Tony、Benjamin、Vivian、Raymond 同 Ken。`npm run seed` 會清走輪流游標，再由 Eddie 開始派示範留言。
+派單規則（seed／未指派留言／公司 WhatsApp 總機／網站留言）：**固定輪流，唔計未完成數**。次序係 **Eddie → Wing → 其餘 `active=1`、未排除同事（按 staff id，排喺 Wing 後面）**。上一位寫入 `auto_assign_state`（`last_staff_id`、`last_username`）。**Tony（`username=tony`）、Benjamin（`username=benjamin`）、Vivian（`username=vivian`）、Raymond Chan（`username=raymond`）、Jason Cheng（`username=jason`）唔參與自動派單**，即使在職。Benjamin 仍然係管理員。Jason 的顯示名係 `Jason (ex-staff)`，帳號收藏，登入用戶名仍然係 `jason`。Ken Kan（`username=ken`）係同事，會參與。排除係用戶名名單，唔係所有管理員（Eddie 仍然參與）。收藏（`active=0`）唔會被派單，登入之後開唔到收件箱。優先名單係 `eddie`、`wing`；Ken 同其他在職、未排除同事排喺 Wing 後面（按 staff id）。新的 360 CS 只派 Ken，唔輪流 Benjamin 或 Jason；已經派咗給 Benjamin 或 Jason 的對話唔會改負責人。管理員可以人手改派，包括派畀 Tony、Benjamin、Vivian、Raymond、Jason 同 Ken。`npm run seed` 會清走輪流游標，再由 Eddie 開始派示範留言。
 
 如果資料庫係舊版本（未有 `whatsapp`、未有 `instagram`，或者未有 `intake_kind`／`origin_site`），啟動時會自動重建 `comments` 表。原有留言 id、內容同負責人都保留。舊嘅網站留言會標成 `site_comment`；舊嘅 WhatsApp 會標成 `whatsapp_click`，`origin_site` 留空（直接 WhatsApp）。
 
@@ -784,7 +787,7 @@ click-to-chat 仍然可以人手開 WhatsApp 網頁。
 
 同事仍然只撳現有 **回覆**／**發送回覆**。成功就由 `gloriousinformation@gmail.com` 寄畀客戶，`In-Reply-To` 對住客戶最新一封，主旨 `Re:` 原來主旨。未設定密碼或 OAuth 時，回覆標 `failed`，原因寫喺畫面上，唔會當已經寄出。
 
-同一客戶電郵地址，未完成（未處理或處理中）只得一個收件箱 ID。狀態係已完成之後，下一封先至開新 ID。新對話用公司線輪流派單：**Eddie → Wing → Jason → 其餘在職同事（按 staff id）**。Tony、Vivian、Raymond 唔參與。Benjamin 由 2026-12-01 00:00（香港時間）起按 staff id 參與，之前唔參與。電郵都用同一條公司線輪流。
+同一客戶電郵地址，未完成（未處理或處理中）只得一個收件箱 ID。狀態係已完成之後，下一封先至開新 ID。新對話用公司線輪流派單：**Eddie → Wing → 其餘在職、未排除同事（按 staff id）**。Tony、Benjamin、Vivian、Raymond、Jason 唔參與。電郵都用同一條公司線輪流。
 
 列表「內容」仍然係客戶最新一句，唔係同事回覆。時間顯示香港時間。電郵入面嘅相片同 MP4 影片會用現有媒體播放；其他附件（例如 PDF）只會喺正文註明未收入，唔會另做一套媒體庫。
 

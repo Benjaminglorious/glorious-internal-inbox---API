@@ -3,42 +3,46 @@ import { formatUtcTimestamp } from "./reply-sla-clock";
 import { parseStoredTimestamp } from "../time";
 
 /**
- * 公司自動派單輪流次序：Eddie → Wing → Jason → 其餘在職同事（staff.id 升序）。
- * 其餘唔包括 Tony、Vivian、Raymond。呢三人即使 active=1 都唔會被自動派單；管理員可以人手改派畀佢哋。
- * Benjamin 同樣係用戶名排除，但只到 2026-12-01 00:00:00 Asia/Hong_Kong 之前。
- * 正正呢一刻同之後，佢加入「其餘」：唔入優先名單，按 staff.id 排喺 Jason 後面。
- * 正式庫形狀係 Benjamin staff.id 14、Ken 喺更後的 id，所以加入之後係 Eddie → Wing → Jason → Benjamin → Ken。
- * 唔好為咗呢次把 Ken 寫入優先名單，否則會改咗「新同事按 staff.id」呢條現有次序。
- * Ken 係同事，唔喺排除名單，排喺 Jason 後面（同其他新同事按 staff.id）。Raymond 唔喺呢條輪流。
- * 排除係用戶名名單，唔係所有管理員。Eddie（is_admin）仍然喺優先名單。Benjamin 加入輪流都唔改 is_admin。
- * 新同事（唔喺優先名單、亦唔喺排除名單）排喺 Jason 後面，以 staff.id 升序。只計 active = 1。
+ * 公司自動派單輪流次序：Eddie → Wing → 其餘在職、未排除同事（staff.id 升序）。
+ * 唔包括 Tony、Benjamin、Vivian、Raymond、Jason。呢啲人即使 active=1 都唔會被自動派單；管理員可以人手改派。
+ * Jason 曾經喺優先名單。而家用用戶名排除，同 Tony 一樣。帳號可以另被設做收藏（active=0），但排除唔靠呢個旗標。
+ * Benjamin 曾經由 2026-12-01 00:00:00 Asia/Hong_Kong 起加入輪流。而家恢復任何時間都排除。
+ * 唔再設「某段時間先至符合資格」的時間窗。新派單唔會揀 Benjamin 或 Jason。已派出去的留言唔喺呢度改負責人。
+ * 唔好把 Ken 寫入優先名單，否則會改咗「新同事按 staff.id」呢條現有次序。
+ * Ken 係同事，唔喺排除名單，排喺 Wing 後面（同其他新同事按 staff.id）。
+ * 排除係用戶名名單，唔係所有管理員。Eddie（is_admin）仍然喺優先名單。Benjamin 排除都唔改 is_admin。
+ * 新同事（唔喺優先名單、亦唔喺排除名單）排喺 Wing 後面，以 staff.id 升序。只計 active = 1。
  * 回覆逾時累積 3 次嘅同事，暫停期間同樣跳過。到期（staff_reply_sla.suspended_until，UTC）
  * 就自動回到呢條輪流，唔使管理員恢復，亦唔使靠進程記憶。伺服器暫停中途重啟都一樣。
+ * Benjamin 被排除之後，佢的公司線暫停唔會令佢獲派。360 CS 的新對話只派 Ken，暫停都唔會改派 Benjamin。
  * 唔計 open／in_progress 幾多。上一位記喺 auto_assign_state，重啟同多個 instance 共用。
+ * 360 CS 唔經呢個游標。
  */
-export const AUTO_ASSIGN_PRIORITY_USERNAMES = ["eddie", "wing", "jason"] as const;
-/** 任何時間都唔參與公司輪流。Benjamin 唔喺呢度，佢有開始時間。 */
-export const AUTO_ASSIGN_EXCLUDED_USERNAMES = ["tony", "vivian", "raymond"] as const;
-export const BENJAMIN_COMPANY_LINE_USERNAME = "benjamin";
+export const AUTO_ASSIGN_PRIORITY_USERNAMES = ["eddie", "wing"] as const;
+/** 任何時間都唔參與公司輪流。Jason 即使之後重新啟用都唔會再自動派，除非改呢個名單。 */
+export const AUTO_ASSIGN_EXCLUDED_USERNAMES = ["tony", "benjamin", "vivian", "raymond", "jason"] as const;
 
 const PRIORITY_RANK = new Map<string, number>(
   AUTO_ASSIGN_PRIORITY_USERNAMES.map((name, index) => [name, index])
 );
 
-/** 2026-12-01 00:00:00 Asia/Hong_Kong。正正呢一刻 Benjamin 開始可以公司輪流。 */
+/**
+ * 示範鎖鐘的固定錨點：2026-12-01 00:00:00 Asia/Hong_Kong。
+ * 舊版本曾用呢一刻將 Benjamin 加入公司輪流。而家唔再係資格閘，派單唔會因為過咗呢刻而揀佢。
+ */
 export function benjaminCompanyLineStart(): Date {
   const instant = parseStoredTimestamp("2026-12-01 00:00:00", "hkt");
-  if (!instant) throw new Error("Benjamin 公司輪流開始時間無法解析");
+  if (!instant) throw new Error("示範鎖鐘錨點無法解析");
   return instant;
 }
 
-/** 相對開始時間的瞬間。0 係正正開始；負數仍然排除 Benjamin。 */
+/** 相對示範鎖鐘錨點的瞬間。正數、零、負數都唔會令 Benjamin 參與公司輪流。 */
 export function autoAssignNow(offsetMs: number): Date {
   return new Date(benjaminCompanyLineStart().getTime() + offsetMs);
 }
 
 /**
- * 示範可以鎖住「而家」，等 2026-12-01 之前的輪流斷言唔會因為牆鐘過咗截止而失敗。
+ * 示範可以鎖住「而家」，等輪流同暫停斷言唔跟牆鐘。
  * 正式進程唔好呼叫。傳 null 還原做真正的現在。
  * 已經傳入 now 的呼叫唔睇呢個鎖。
  */
@@ -55,10 +59,6 @@ function resolveAutoAssignNow(): Date {
 /** 公司輪流同 360 CS 暫停判斷用同一個「而家」。示範鎖鐘會影響兩邊。 */
 export function currentAutoAssignInstant(): Date {
   return resolveAutoAssignNow();
-}
-
-export function isBenjaminInCompanyLinePool(now = resolveAutoAssignNow()): boolean {
-  return now.getTime() >= benjaminCompanyLineStart().getTime();
 }
 
 /** 優先名單 0、1、2；其餘用 1000 + staff.id，所以一定排喺 Jason 後面。 */
@@ -112,14 +112,17 @@ function nextInRotation(eligible: RotationStaff[], lastRank: number | null): Rot
   return ordered.find((person) => rotationRank(person.username, person.id) > lastRank) ?? ordered[0];
 }
 
-function excludedUsernames(now: Date): string[] {
-  const names = AUTO_ASSIGN_EXCLUDED_USERNAMES.map((name) => name.toLowerCase());
-  if (!isBenjaminInCompanyLinePool(now)) names.push(BENJAMIN_COMPANY_LINE_USERNAME);
-  return names;
+function excludedUsernames(): string[] {
+  return AUTO_ASSIGN_EXCLUDED_USERNAMES.map((name) => name.toLowerCase());
 }
 
+/**
+ * 公司輪流排除。now 仍然接受，等舊呼叫可以傳檢查時刻，但名單唔再隨時間增減。
+ * Benjamin 喺任何時刻都排除。
+ */
 export function isAutoAssignExcluded(username: string, now = resolveAutoAssignNow()): boolean {
-  return excludedUsernames(now).includes(username.toLowerCase());
+  void now;
+  return excludedUsernames().includes(username.toLowerCase());
 }
 
 /** 暫停未到期先至跳過。到期或未暫停都留喺輪流。 */
@@ -134,7 +137,7 @@ function suspensionSkipSql(): string {
 
 /** 有冇至少一位可以自動派單嘅在職同事。唔推進游標。 */
 export function hasEligibleAutoAssignStaff(now = resolveAutoAssignNow()): boolean {
-  const excluded = excludedUsernames(now);
+  const excluded = excludedUsernames();
   const excludedSql = excluded.map(() => "?").join(", ");
   const row = db
     .prepare(
@@ -160,7 +163,7 @@ function chooseNextStaffId(now: Date): number | null {
   const state = db.prepare(stateSql).get() as RotationCursor | undefined;
   if (!state) throw new Error("auto_assign_state 缺少游標列");
 
-  const excluded = excludedUsernames(now);
+  const excluded = excludedUsernames();
   const excludedSql = excluded.map(() => "?").join(", ");
   const eligible = db
     .prepare(
@@ -188,12 +191,12 @@ function chooseNextStaffId(now: Date): number | null {
 
 /**
  * 下一位自動派單同事。唔睇 open／in_progress。
- * 次序：Eddie → Wing → Jason → 其他 active 同事（staff.id 升序）。
- * Tony、Vivian、Raymond、active = 0，同暫停未到期嘅同事唔參與。
- * Benjamin 於 2026-12-01 00:00（香港時間）之前唔參與；正正呢一刻起按 staff.id 參與，而且仍然係管理員。
+ * 次序：Eddie → Wing → 其他 active、未排除同事（staff.id 升序，正式庫下一位通常係 Ken）。
+ * Tony、Benjamin、Vivian、Raymond、Jason、active = 0，同暫停未到期嘅同事唔參與。
+ * Benjamin 任何時間都唔參與，而且仍然係管理員。Jason 任何時間都唔參與。已派出去的留言唔會喺呢度改走。
  * Ken 會參與。暫停到期自動再參與。Eddie 雖然係管理員都參與。
  * 公司 WhatsApp 總機入站、網站留言 ingest、同未派留言補派都用呢條。
- * 360 CS（見 source-assign.ts）唔經呢度：只喺 Benjamin／Ken 之間輪流，用另一個游標，唔推進呢個游標。
+ * 360 CS（見 source-assign.ts）唔經呢度：新對話只派 Ken，用另一個游標，唔推進呢個游標。
  * 同事個人 WhatsApp 唔經呢度。
  * 游標同今次選擇一齊提交；呼叫方如果包住 transaction，失敗會一齊回滾。
  * 冇游標時由第一位符合資格嘅同事開始（通常係 Eddie）。

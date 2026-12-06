@@ -1,6 +1,6 @@
 /**
  * 示範 routeWhatsAppInbound：
- * 公司總機按輪流次序 Eddie → Wing → Jason → 其餘（按 staff id，Tony、Benjamin、Vivian、Raymond 除外），唔計未完成數；
+ * 公司總機按輪流次序 Eddie → Wing → 其餘（按 staff id，Tony、Benjamin、Vivian、Raymond、Jason 除外），唔計未完成數；
  * 同事個人線路派畀綁定同事；未知線路入庫但未派。
  *
  * 先整一個舊 schema（source 冇 whatsapp）再載入 app，順便確認遷移。
@@ -717,8 +717,8 @@ async function checkLiveWhatsAppWebhook(appDb: Database.Database): Promise<void>
 }
 
 /**
- * 輪流次序係 Eddie → Wing → Jason → 其餘（按 id），唔計未完成數。
- * Tony、Benjamin、Vivian、Raymond 唔會被派，即使 id 最小而且未完成數係 0。只剩佢哋時回 null。
+ * 輪流次序係 Eddie → Wing → 其餘（按 id），唔計未完成數。
+ * Tony、Benjamin、Vivian、Raymond、Jason 唔會被派，即使在職而且未完成數係 0。只剩佢哋時回 null。
  * Eddie 即使 id 最大、而且已經有未完成，第一輪仍然由佢開始。
  * 用 transaction 回滾，唔影響後面嘅線路示範。
  */
@@ -726,7 +726,7 @@ function checkSequentialRotation(appDb: Database.Database): void {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const assignApi = require("../services/assign") as typeof import("../services/assign");
   const { pickNextAutoAssignStaffId } = assignApi;
-  // 鎖喺 2026-12-01 之前，呢段繼續確認 Benjamin 未加入時的次序。
+  // Benjamin 任何時間都唔參與公司輪流。鎖鐘只係令呢段唔跟牆鐘。
   assignApi.setAutoAssignClock(() => assignApi.autoAssignNow(-1000));
   const probe = appDb.transaction(() => {
     appDb.prepare(`UPDATE staff SET active = 0`).run();
@@ -756,18 +756,25 @@ function checkSequentialRotation(appDb: Database.Database): void {
     for (let i = 0; i < 5; i += 1) {
       const id = pickNextAutoAssignStaffId();
       if (id == null) throw new Error("沒有在職同事");
-      if (id === tonyId || id === benjaminId || id === vivianId || id === raymondId) {
-        throw new Error("自動派單唔可以派畀 Tony、Benjamin、Vivian 或 Raymond");
+      if (id === tonyId || id === benjaminId || id === vivianId || id === raymondId || id === jasonId) {
+        throw new Error("自動派單唔可以派畀 Tony、Benjamin、Vivian、Raymond 或 Jason");
       }
       picked.push(id);
     }
-    const expected = [eddieId, wingId, jasonId, futureId, eddieId];
+    const expected = [eddieId, wingId, futureId, eddieId, wingId];
     if (picked.join(",") !== expected.join(",")) {
       throw new Error(
-        `次序 ${picked.join(",")}，期望 Eddie → Wing → Jason → 新同事 → Eddie（Eddie 有未完成、其餘係 0 都唔改次序；唔包括 Tony ${tonyId}、Benjamin ${benjaminId}、Vivian ${vivianId}、Raymond ${raymondId}）（${expected.join(",")}）`
+        `次序 ${picked.join(",")}，期望 Eddie → Wing → 新同事 → Eddie → Wing（Eddie 有未完成、其餘係 0 都唔改次序；唔包括 Tony ${tonyId}、Benjamin ${benjaminId}、Vivian ${vivianId}、Raymond ${raymondId}、Jason ${jasonId}）（${expected.join(",")}）`
       );
     }
 
+    appDb
+      .prepare(
+        `UPDATE auto_assign_state
+         SET last_staff_id = ?, last_username = 'eddie'
+         WHERE id = 1`
+      )
+      .run(eddieId);
     appDb.prepare(`UPDATE staff SET active = 0 WHERE id = ?`).run(eddieId);
     const afterEddieOff = pickNextAutoAssignStaffId();
     if (afterEddieOff !== wingId) {
@@ -803,20 +810,20 @@ function checkSequentialRotation(appDb: Database.Database): void {
       )
       .run();
     const afterMissingWing = pickNextAutoAssignStaffId();
-    if (afterMissingWing !== jasonId) {
-      throw new Error(`上一位 Wing 嘅帳號已經唔存在時應由 Jason 接，實際 ${afterMissingWing}`);
+    if (afterMissingWing !== futureId) {
+      throw new Error(`上一位 Wing 嘅帳號已經唔存在時應由新同事接，唔好派 Jason，實際 ${afterMissingWing}`);
     }
 
     const cursorBeforeGap = appDb
       .prepare(`SELECT last_staff_id, last_username FROM auto_assign_state WHERE id = 1`)
       .get() as { last_staff_id: number; last_username: string };
-    appDb.prepare(`UPDATE staff SET active = 0 WHERE username NOT IN ('tony', 'benjamin', 'vivian', 'raymond')`).run();
+    appDb.prepare(`UPDATE staff SET active = 0 WHERE username NOT IN ('tony', 'benjamin', 'vivian', 'raymond', 'jason')`).run();
     const onlyExcluded = pickNextAutoAssignStaffId();
     const cursorAfterGap = appDb
       .prepare(`SELECT last_staff_id, last_username FROM auto_assign_state WHERE id = 1`)
       .get() as { last_staff_id: number; last_username: string };
     if (onlyExcluded != null) {
-      throw new Error(`只剩 Tony、Benjamin、Vivian 同 Raymond 時唔應派單，實際 ${onlyExcluded}`);
+      throw new Error(`只剩 Tony、Benjamin、Vivian、Raymond 同在職 Jason 時唔應派單，實際 ${onlyExcluded}`);
     }
     if (
       cursorAfterGap.last_staff_id !== cursorBeforeGap.last_staff_id ||
@@ -833,11 +840,11 @@ function checkSequentialRotation(appDb: Database.Database): void {
 
   try {
     probe();
-    check("輪流次序 Eddie → Wing → Jason → 新同事，跳過 Tony、Benjamin、Vivian 同 Raymond", false, "transaction 冇回滾");
+    check("輪流次序 Eddie → Wing → 新同事，跳過 Tony、Benjamin、Vivian、Raymond 同 Jason", false, "transaction 冇回滾");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     check(
-      "輪流次序 Eddie → Wing → Jason → 新同事，跳過 Tony、Benjamin、Vivian 同 Raymond（即使 Eddie 有未完成而且 id 最大）",
+      "輪流次序 Eddie → Wing → 新同事，跳過 Tony、Benjamin、Vivian、Raymond 同 Jason（即使 Eddie 有未完成而且 id 最大）",
       message === "__rollback_priority__",
       message === "__rollback_priority__" ? undefined : message
     );
@@ -1383,14 +1390,14 @@ async function checkReferralPostCapture(
       const pairAfter = appDb
         .prepare(`SELECT last_username, version FROM cs360_assign_state WHERE id = 1`)
         .get() as { last_username: string; version: number } | undefined;
-      if (!shortOnly.ok || shortOnly.assigneeStaffId !== benjaminId) {
-        throw new Error(`短連結應派 Benjamin，實際 ${shortOnly.ok ? shortOnly.assigneeStaffId : shortOnly.error}`);
+      if (!shortOnly.ok || shortOnly.assigneeStaffId !== kenId) {
+        throw new Error(`短連結應派 Ken，實際 ${shortOnly.ok ? shortOnly.assigneeStaffId : shortOnly.error}`);
       }
       if (!adOnly.ok || adOnly.assigneeStaffId !== kenId) {
         throw new Error(`CTWA source_id 應派 Ken，實際 ${adOnly.ok ? adOnly.assigneeStaffId : adOnly.error}`);
       }
-      if (!asked.ok || asked.assigneeStaffId !== benjaminId) {
-        throw new Error(`360 CS 句子應派 Benjamin，實際 ${asked.ok ? asked.assigneeStaffId : asked.error}`);
+      if (!asked.ok || asked.assigneeStaffId !== kenId) {
+        throw new Error(`360 CS 句子應派 Ken，實際 ${asked.ok ? asked.assigneeStaffId : asked.error}`);
       }
       if (!bare.ok || bare.assigneeStaffId == null) {
         throw new Error(`光是 360 應該公司輪流，實際 ${bare.ok ? bare.assigneeStaffId : bare.error}`);
@@ -1406,8 +1413,8 @@ async function checkReferralPostCapture(
           `公司游標只應因光是 360 推進一格，之前 ${mainBefore?.version}，之後 ${mainAfter.version}/${mainAfter.last_staff_id}`
         );
       }
-      if (pairAfter?.last_username !== "benjamin" || pairAfter.version !== 3) {
-        throw new Error(`配對游標應停喺 Benjamin 第 3 下，實際 ${pairAfter?.last_username}/${pairAfter?.version}`);
+      if (pairAfter?.last_username !== "ken" || pairAfter.version !== 3) {
+        throw new Error(`配對游標應停喺 Ken 第 3 下，實際 ${pairAfter?.last_username}/${pairAfter?.version}`);
       }
       throw new Error("__rollback_360_cs__");
     });
@@ -1417,7 +1424,7 @@ async function checkReferralPostCapture(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       check(
-        "WhatsApp：fb.me/4qUBixkb2、CTWA source_id 同 360 CS 句子只入 Benjamin／Ken，個人線同光是 360 唔入配對，公司游標唔會被 360 CS 推進",
+        "WhatsApp：fb.me/4qUBixkb2、CTWA source_id 同 360 CS 句子只派 Ken，個人線同光是 360 唔入配對，公司游標唔會被 360 CS 推進",
         message === "__rollback_360_cs__",
         message === "__rollback_360_cs__" ? undefined : message
       );
