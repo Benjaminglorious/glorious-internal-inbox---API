@@ -1,6 +1,6 @@
 /**
  * 示範 routeWhatsAppInbound：
- * 公司總機按輪流次序 Eddie → Wing → Jason → 其餘（按 staff id，Tony、Benjamin、Vivian、Raymond 除外），唔計未完成數；
+ * 公司總機按輪流次序 Eddie → Wing → 其餘（按 staff id，Tony、Benjamin、Vivian、Raymond、Jason 除外），唔計未完成數；
  * 同事個人線路派畀綁定同事；未知線路入庫但未派。
  *
  * 先整一個舊 schema（source 冇 whatsapp）再載入 app，順便確認遷移。
@@ -717,8 +717,8 @@ async function checkLiveWhatsAppWebhook(appDb: Database.Database): Promise<void>
 }
 
 /**
- * 輪流次序係 Eddie → Wing → Jason → 其餘（按 id），唔計未完成數。
- * Tony、Benjamin、Vivian、Raymond 唔會被派，即使 id 最小而且未完成數係 0。只剩佢哋時回 null。
+ * 輪流次序係 Eddie → Wing → 其餘（按 id），唔計未完成數。
+ * Tony、Benjamin、Vivian、Raymond、Jason 唔會被派，即使在職而且未完成數係 0。只剩佢哋時回 null。
  * Eddie 即使 id 最大、而且已經有未完成，第一輪仍然由佢開始。
  * 用 transaction 回滾，唔影響後面嘅線路示範。
  */
@@ -756,18 +756,25 @@ function checkSequentialRotation(appDb: Database.Database): void {
     for (let i = 0; i < 5; i += 1) {
       const id = pickNextAutoAssignStaffId();
       if (id == null) throw new Error("沒有在職同事");
-      if (id === tonyId || id === benjaminId || id === vivianId || id === raymondId) {
-        throw new Error("自動派單唔可以派畀 Tony、Benjamin、Vivian 或 Raymond");
+      if (id === tonyId || id === benjaminId || id === vivianId || id === raymondId || id === jasonId) {
+        throw new Error("自動派單唔可以派畀 Tony、Benjamin、Vivian、Raymond 或 Jason");
       }
       picked.push(id);
     }
-    const expected = [eddieId, wingId, jasonId, futureId, eddieId];
+    const expected = [eddieId, wingId, futureId, eddieId, wingId];
     if (picked.join(",") !== expected.join(",")) {
       throw new Error(
-        `次序 ${picked.join(",")}，期望 Eddie → Wing → Jason → 新同事 → Eddie（Eddie 有未完成、其餘係 0 都唔改次序；唔包括 Tony ${tonyId}、Benjamin ${benjaminId}、Vivian ${vivianId}、Raymond ${raymondId}）（${expected.join(",")}）`
+        `次序 ${picked.join(",")}，期望 Eddie → Wing → 新同事 → Eddie → Wing（Eddie 有未完成、其餘係 0 都唔改次序；唔包括 Tony ${tonyId}、Benjamin ${benjaminId}、Vivian ${vivianId}、Raymond ${raymondId}、Jason ${jasonId}）（${expected.join(",")}）`
       );
     }
 
+    appDb
+      .prepare(
+        `UPDATE auto_assign_state
+         SET last_staff_id = ?, last_username = 'eddie'
+         WHERE id = 1`
+      )
+      .run(eddieId);
     appDb.prepare(`UPDATE staff SET active = 0 WHERE id = ?`).run(eddieId);
     const afterEddieOff = pickNextAutoAssignStaffId();
     if (afterEddieOff !== wingId) {
@@ -803,20 +810,20 @@ function checkSequentialRotation(appDb: Database.Database): void {
       )
       .run();
     const afterMissingWing = pickNextAutoAssignStaffId();
-    if (afterMissingWing !== jasonId) {
-      throw new Error(`上一位 Wing 嘅帳號已經唔存在時應由 Jason 接，實際 ${afterMissingWing}`);
+    if (afterMissingWing !== futureId) {
+      throw new Error(`上一位 Wing 嘅帳號已經唔存在時應由新同事接，唔好派 Jason，實際 ${afterMissingWing}`);
     }
 
     const cursorBeforeGap = appDb
       .prepare(`SELECT last_staff_id, last_username FROM auto_assign_state WHERE id = 1`)
       .get() as { last_staff_id: number; last_username: string };
-    appDb.prepare(`UPDATE staff SET active = 0 WHERE username NOT IN ('tony', 'benjamin', 'vivian', 'raymond')`).run();
+    appDb.prepare(`UPDATE staff SET active = 0 WHERE username NOT IN ('tony', 'benjamin', 'vivian', 'raymond', 'jason')`).run();
     const onlyExcluded = pickNextAutoAssignStaffId();
     const cursorAfterGap = appDb
       .prepare(`SELECT last_staff_id, last_username FROM auto_assign_state WHERE id = 1`)
       .get() as { last_staff_id: number; last_username: string };
     if (onlyExcluded != null) {
-      throw new Error(`只剩 Tony、Benjamin、Vivian 同 Raymond 時唔應派單，實際 ${onlyExcluded}`);
+      throw new Error(`只剩 Tony、Benjamin、Vivian、Raymond 同在職 Jason 時唔應派單，實際 ${onlyExcluded}`);
     }
     if (
       cursorAfterGap.last_staff_id !== cursorBeforeGap.last_staff_id ||
@@ -833,11 +840,11 @@ function checkSequentialRotation(appDb: Database.Database): void {
 
   try {
     probe();
-    check("輪流次序 Eddie → Wing → Jason → 新同事，跳過 Tony、Benjamin、Vivian 同 Raymond", false, "transaction 冇回滾");
+    check("輪流次序 Eddie → Wing → 新同事，跳過 Tony、Benjamin、Vivian、Raymond 同 Jason", false, "transaction 冇回滾");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     check(
-      "輪流次序 Eddie → Wing → Jason → 新同事，跳過 Tony、Benjamin、Vivian 同 Raymond（即使 Eddie 有未完成而且 id 最大）",
+      "輪流次序 Eddie → Wing → 新同事，跳過 Tony、Benjamin、Vivian、Raymond 同 Jason（即使 Eddie 有未完成而且 id 最大）",
       message === "__rollback_priority__",
       message === "__rollback_priority__" ? undefined : message
     );

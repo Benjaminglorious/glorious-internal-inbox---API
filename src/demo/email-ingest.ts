@@ -473,15 +473,15 @@ async function main(): Promise<number> {
     const jason = again.ok && again.outcome === "created"
       ? (appDb.prepare(`SELECT username FROM staff WHERE id = ?`).get(again.assigneeStaffId) as { username: string } | undefined)
       : undefined;
-    check("第三個新對話派給 Jason", jason?.username === "jason");
+    check("第三個新對話返到 Eddie，Jason 唔再參與", jason?.username === "eddie");
     const excluded = appDb
       .prepare(
         `SELECT s.username FROM comments c JOIN staff s ON s.id = c.assignee_staff_id WHERE c.source = 'email'`
       )
       .all() as Array<{ username: string }>;
     check(
-      "自動派單冇派給 Tony、Benjamin、Vivian、Raymond",
-      excluded.length > 0 && excluded.every((row) => !["tony", "benjamin", "vivian", "raymond"].includes(row.username))
+      "自動派單冇派給 Tony、Benjamin、Vivian、Raymond、Jason",
+      excluded.length > 0 && excluded.every((row) => !["tony", "benjamin", "vivian", "raymond", "jason"].includes(row.username))
     );
 
     const companyMail = await email.ingestCompanyEmail({

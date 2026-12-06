@@ -3,23 +3,24 @@ import { formatUtcTimestamp } from "./reply-sla-clock";
 import { parseStoredTimestamp } from "../time";
 
 /**
- * 公司自動派單輪流次序：Eddie → Wing → Jason → 其餘在職同事（staff.id 升序）。
- * 其餘唔包括 Tony、Benjamin、Vivian、Raymond。呢四人即使 active=1 都唔會被自動派單；管理員可以人手改派畀佢哋。
- * Benjamin 曾經由 2026-12-01 00:00:00 Asia/Hong_Kong 起加入輪流。而家恢復任何時間都排除，同 Tony 一樣。
- * 唔再設「某段時間先至符合資格」的時間窗。新派單唔會揀 Benjamin。已派出去的留言唔喺呢度改負責人。
- * 唔好為咗呢次把 Ken 寫入優先名單，否則會改咗「新同事按 staff.id」呢條現有次序。
- * Ken 係同事，唔喺排除名單，排喺 Jason 後面（同其他新同事按 staff.id）。
+ * 公司自動派單輪流次序：Eddie → Wing → 其餘在職、未排除同事（staff.id 升序）。
+ * 唔包括 Tony、Benjamin、Vivian、Raymond、Jason。呢啲人即使 active=1 都唔會被自動派單；管理員可以人手改派。
+ * Jason 曾經喺優先名單。而家用用戶名排除，同 Tony 一樣。帳號可以另被設做收藏（active=0），但排除唔靠呢個旗標。
+ * Benjamin 曾經由 2026-12-01 00:00:00 Asia/Hong_Kong 起加入輪流。而家恢復任何時間都排除。
+ * 唔再設「某段時間先至符合資格」的時間窗。新派單唔會揀 Benjamin 或 Jason。已派出去的留言唔喺呢度改負責人。
+ * 唔好把 Ken 寫入優先名單，否則會改咗「新同事按 staff.id」呢條現有次序。
+ * Ken 係同事，唔喺排除名單，排喺 Wing 後面（同其他新同事按 staff.id）。
  * 排除係用戶名名單，唔係所有管理員。Eddie（is_admin）仍然喺優先名單。Benjamin 排除都唔改 is_admin。
- * 新同事（唔喺優先名單、亦唔喺排除名單）排喺 Jason 後面，以 staff.id 升序。只計 active = 1。
+ * 新同事（唔喺優先名單、亦唔喺排除名單）排喺 Wing 後面，以 staff.id 升序。只計 active = 1。
  * 回覆逾時累積 3 次嘅同事，暫停期間同樣跳過。到期（staff_reply_sla.suspended_until，UTC）
  * 就自動回到呢條輪流，唔使管理員恢復，亦唔使靠進程記憶。伺服器暫停中途重啟都一樣。
  * Benjamin 被排除之後，佢的公司線暫停唔會令佢獲派。360 CS 的新對話只派 Ken，暫停都唔會改派 Benjamin。
  * 唔計 open／in_progress 幾多。上一位記喺 auto_assign_state，重啟同多個 instance 共用。
  * 360 CS 唔經呢個游標。
  */
-export const AUTO_ASSIGN_PRIORITY_USERNAMES = ["eddie", "wing", "jason"] as const;
-/** 任何時間都唔參與公司輪流。Benjamin 係管理員，用用戶名排除，唔係 is_admin。 */
-export const AUTO_ASSIGN_EXCLUDED_USERNAMES = ["tony", "benjamin", "vivian", "raymond"] as const;
+export const AUTO_ASSIGN_PRIORITY_USERNAMES = ["eddie", "wing"] as const;
+/** 任何時間都唔參與公司輪流。Jason 即使之後重新啟用都唔會再自動派，除非改呢個名單。 */
+export const AUTO_ASSIGN_EXCLUDED_USERNAMES = ["tony", "benjamin", "vivian", "raymond", "jason"] as const;
 
 const PRIORITY_RANK = new Map<string, number>(
   AUTO_ASSIGN_PRIORITY_USERNAMES.map((name, index) => [name, index])
@@ -190,9 +191,9 @@ function chooseNextStaffId(now: Date): number | null {
 
 /**
  * 下一位自動派單同事。唔睇 open／in_progress。
- * 次序：Eddie → Wing → Jason → 其他 active 同事（staff.id 升序）。
- * Tony、Benjamin、Vivian、Raymond、active = 0，同暫停未到期嘅同事唔參與。
- * Benjamin 任何時間都唔參與，而且仍然係管理員。已派畀佢的留言唔會喺呢度改走。
+ * 次序：Eddie → Wing → 其他 active、未排除同事（staff.id 升序，正式庫下一位通常係 Ken）。
+ * Tony、Benjamin、Vivian、Raymond、Jason、active = 0，同暫停未到期嘅同事唔參與。
+ * Benjamin 任何時間都唔參與，而且仍然係管理員。Jason 任何時間都唔參與。已派出去的留言唔會喺呢度改走。
  * Ken 會參與。暫停到期自動再參與。Eddie 雖然係管理員都參與。
  * 公司 WhatsApp 總機入站、網站留言 ingest、同未派留言補派都用呢條。
  * 360 CS（見 source-assign.ts）唔經呢度：新對話只派 Ken，用另一個游標，唔推進呢個游標。

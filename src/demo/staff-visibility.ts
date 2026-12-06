@@ -173,8 +173,8 @@ async function main(): Promise<number> {
       cycle.push(row.username);
     }
     check(
-      "自動派單係 Eddie → Wing → Jason → Ken，然後返 Eddie；Tony、Benjamin、Vivian、Raymond 唔參與",
-      cycle.join(",") === "eddie,wing,jason,ken,eddie",
+      "自動派單係 Eddie → Wing → Ken，然後返 Eddie；Tony、Benjamin、Vivian、Raymond、Jason 唔參與",
+      cycle.join(",") === "eddie,wing,ken,eddie,wing",
       cycle.join(",")
     );
     check(
@@ -198,7 +198,9 @@ async function main(): Promise<number> {
         assignApi.isAutoAssignExcluded("benjamin") === true &&
         assignApi.isAutoAssignExcluded("vivian") === true &&
         assignApi.isAutoAssignExcluded("raymond") === true &&
-        assignApi.isAutoAssignExcluded("Raymond") === true
+        assignApi.isAutoAssignExcluded("Raymond") === true &&
+        assignApi.isAutoAssignExcluded("jason") === true &&
+        assignApi.isAutoAssignExcluded("Jason") === true
     );
 
     check(
@@ -383,15 +385,16 @@ async function main(): Promise<number> {
     check(
       "WhatsApp 線路頁寫明 Tony、Benjamin、Vivian、Raymond 唔參與，新的 360 CS 只派 Ken，Benjamin 仍然係管理員",
       linesPage.status === 200 &&
-        linesHtml.includes("Tony、Benjamin、Vivian、Raymond 唔參與自動派單") &&
+        linesHtml.includes("Tony、Benjamin、Vivian、Raymond、Jason 唔參與自動派單") &&
         linesHtml.includes("Benjamin 仍然係管理員") &&
+        linesHtml.includes("Jason (ex-staff)") &&
         linesHtml.includes("Ken 會參與") &&
         linesHtml.includes("新對話只派畀 Ken") &&
         linesHtml.includes("唔會改派 Benjamin") &&
         linesHtml.includes("已經派咗給 Benjamin 的對話維持原負責人") &&
         !linesHtml.includes("Benjamin 由 2026-12-01") &&
         !linesHtml.includes("Tony、Benjamin、Vivian、Ken 唔參與自動派單") &&
-        linesHtml.includes("Eddie → Wing → Jason")
+        linesHtml.includes("Eddie → Wing → 其餘在職同事")
     );
 
     const wingHeaders = { cookie: wingLogin.cookie, accept: "application/json" };
@@ -1056,8 +1059,41 @@ async function main(): Promise<number> {
       .run(jasonId);
     const heldBody = (appDb.prepare(`SELECT body FROM comments WHERE id = ?`).get(jasonId) as { body: string }).body;
     const commentsBefore = (appDb.prepare(`SELECT COUNT(*) AS n FROM comments`).get() as { n: number }).n;
+    const jasonAccountBefore = appDb
+      .prepare(`SELECT id, username, display_name, is_admin, active, password_hash FROM staff WHERE username = 'jason'`)
+      .get() as { id: number; username: string; display_name: string; is_admin: number; active: number; password_hash: string };
+    const jasonHeldId = Number(
+      appDb
+        .prepare(
+          `INSERT INTO comments (
+             source, external_id, author_name, body, status, assignee_staff_id, intake_kind
+           ) VALUES ('28car', 'boot-keep-jason', '客', 'Jason 舊單', 'open', ?, 'site_comment')`
+        )
+        .run(jasonAccountBefore.id).lastInsertRowid
+    );
     seedMod.syncStaffOnBoot();
     const commentsAfter = (appDb.prepare(`SELECT COUNT(*) AS n FROM comments`).get() as { n: number }).n;
+    const jasonAccountAfter = appDb
+      .prepare(`SELECT username, display_name, is_admin, active, password_hash FROM staff WHERE username = 'jason'`)
+      .get() as { username: string; display_name: string; is_admin: number; active: number; password_hash: string };
+    const jasonHeld = appDb.prepare(`SELECT assignee_staff_id, status FROM comments WHERE id = ?`).get(jasonHeldId) as {
+      assignee_staff_id: number;
+      status: string;
+    };
+    check(
+      "第一次啟動把 Jason 顯示名改成 Jason (ex-staff) 並收藏，唔改用戶名、角色、密碼或已派留言",
+      jasonAccountBefore.display_name === "Jason Cheng" &&
+        jasonAccountBefore.active === 1 &&
+        jasonAccountBefore.is_admin === 0 &&
+        jasonAccountAfter.username === "jason" &&
+        jasonAccountAfter.display_name === "Jason (ex-staff)" &&
+        jasonAccountAfter.active === 0 &&
+        jasonAccountAfter.is_admin === 0 &&
+        jasonAccountAfter.password_hash === jasonAccountBefore.password_hash &&
+        jasonHeld.assignee_staff_id === jasonAccountBefore.id &&
+        jasonHeld.status === "open",
+      JSON.stringify({ before: jasonAccountBefore, after: jasonAccountAfter, held: jasonHeld })
+    );
     const inserted = appDb
       .prepare(`SELECT display_name, is_admin, active, password_hash FROM staff WHERE username = 'vivian'`)
       .get() as { display_name: string; is_admin: number; active: number; password_hash: string };
@@ -1149,7 +1185,18 @@ async function main(): Promise<number> {
       )
       .run(kenIdAfterBoot);
     appDb.prepare(`UPDATE staff_reply_sla SET delay_count = 2 WHERE staff_id = ?`).run(eddie.id);
+    appDb.prepare(`UPDATE staff SET display_name = 'Jason Restored', active = 1 WHERE username = 'jason'`).run();
     seedMod.syncStaffOnBoot();
+    const jasonAfterSecondBoot = appDb
+      .prepare(`SELECT display_name, active, is_admin, password_hash FROM staff WHERE username = 'jason'`)
+      .get() as { display_name: string; active: number; is_admin: number; password_hash: string };
+    check(
+      "Jason 的收藏同顯示名只寫一次，管理員之後重新啟用或改名，下次啟動唔會覆蓋",
+      jasonAfterSecondBoot.display_name === "Jason Restored" &&
+        jasonAfterSecondBoot.active === 1 &&
+        jasonAfterSecondBoot.is_admin === 0 &&
+        jasonAfterSecondBoot.password_hash === jasonAccountBefore.password_hash
+    );
     const eddieAfterSecondBoot = slaOf("eddie");
     const kenAfterSecondBoot = slaOf("ken");
     check(
@@ -1164,7 +1211,7 @@ async function main(): Promise<number> {
         Number(kenAfterSecondBoot.n) === 0,
       JSON.stringify(kenAfterSecondBoot)
     );
-    check("啟動對齊唔寫新留言", commentsAfter === commentsBefore);
+    check("啟動對齊唔寫新留言", commentsAfter === commentsBefore + 1);
     check(
       "啟動仍然確保 Benjamin 係管理員，而且唔改佢密碼",
       benjaminStill.password_hash.length > 0 &&

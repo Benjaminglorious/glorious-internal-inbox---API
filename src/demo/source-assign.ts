@@ -135,7 +135,7 @@ async function main(): Promise<number> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const sourceAssign = require("../services/source-assign") as typeof import("../services/source-assign");
     const assignApi = require("../services/assign") as typeof import("../services/assign");
-    // 鎖鐘只係令公司輪流唔跟牆鐘。Benjamin 任何時間都唔參與，所以仍然係 Eddie → Wing → Jason → Ken。360 CS 用另一個游標。
+    // 鎖鐘只係令公司輪流唔跟牆鐘。Benjamin 同 Jason 任何時間都唔參與，所以仍然係 Eddie → Wing → Ken。360 CS 用另一個游標。
     assignApi.setAutoAssignClock(() => assignApi.autoAssignNow(-1000));
     appDb = dbMod.db;
 
@@ -864,11 +864,11 @@ async function main(): Promise<number> {
       meta_post_id: "5555555555_6666666666",
     });
     check(
-      "Ken 暫停自動派單時，輪流跳過佢，但唔清暫停",
+      "Ken 暫停自動派單時，輪流跳過佢同 Jason，但唔清暫停",
       thirdOther.ok &&
-        thirdOther.assigneeStaffId === jasonId &&
+        thirdOther.assigneeStaffId === eddieId &&
         fourthOther.ok &&
-        fourthOther.assigneeStaffId === eddieId &&
+        fourthOther.assigneeStaffId === wingId &&
         usernameOf(appDb, fourthOther.assigneeStaffId) !== "tony" &&
         usernameOf(appDb, fourthOther.assigneeStaffId) !== "ken" &&
         slaOf(appDb, kenId)?.delay_count === 2 &&
@@ -892,7 +892,7 @@ async function main(): Promise<number> {
       "Ken 暫停期間，360 CS 仍然派 Ken，唔改派 Benjamin，暫停紀錄同公司游標都唔變",
       duringPause.ok &&
         duringPause.assigneeStaffId === kenId &&
-        cursorOf(appDb)?.last_username === "eddie" &&
+        cursorOf(appDb)?.last_username === "wing" &&
         cursorOf(appDb)?.version === 4 &&
         pairCursorOf(appDb)?.last_username === "ken" &&
         slaOf(appDb, kenId)?.suspended_until === SLA_UNTIL &&
@@ -1109,10 +1109,10 @@ async function main(): Promise<number> {
         adOnly.assigneeStaffId === kenId &&
         adOnly.comment.meta_post_id === CTWA_SOURCE_ID &&
         otherShort.ok &&
-        otherShort.assigneeStaffId === wingId &&
+        otherShort.assigneeStaffId === kenId &&
         bareCompany.ok &&
-        bareCompany.assigneeStaffId === jasonId &&
-        cursorOf(appDb)?.last_username === "jason" &&
+        bareCompany.assigneeStaffId === eddieId &&
+        cursorOf(appDb)?.last_username === "eddie" &&
         cursorOf(appDb)?.version === 6 &&
         pairCursorOf(appDb)?.last_username === "ken" &&
         slaOf(appDb, kenId)?.delay_count === 2 &&

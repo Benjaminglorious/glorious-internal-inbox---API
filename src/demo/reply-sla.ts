@@ -1086,8 +1086,8 @@ async function dbCases(): Promise<void> {
     assignMod.pickNextAutoAssignStaffId(),
   ];
   check(
-    "暫停中的同事會跳過，Ken 排喺 Jason 同 Sam 後面",
-    skipped.join(",") === [idOf("jason"), idOf("sam"), idOf("ken"), idOf("eddie")].join(","),
+    "暫停中的同事會跳過，Jason 唔再參與，Ken 排喺 Sam 後面",
+    skipped.join(",") === [idOf("sam"), idOf("ken"), idOf("eddie"), idOf("sam")].join(","),
     skipped.join(",")
   );
   appDb.prepare(`UPDATE staff_reply_sla SET suspended_until = ? WHERE staff_id = ?`).run(until, idOf("wing"));
