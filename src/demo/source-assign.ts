@@ -1,8 +1,9 @@
 /**
- * 360 CS 的新對話只派 Ken。用臨時 SQLite，唔會郁到正式 data/inbox.db。
+ * 360 CS 的新對話輪流 Eddie → Wing → Ken。用臨時 SQLite，唔會郁到正式 data/inbox.db。
  *
  * 涵蓋：指定 Reel 編號（包括 fb.me/4qUBixkb2 同 CTWA source_id）、客戶句子、
- * 新派單只係 Ken、公司輪流游標唔推進、Ken 暫停都仍然派 Ken、個人 WhatsApp、
+ * 新派單輪流 Eddie → Wing → Ken、公司輪流游標唔推進、暫停就跳過該位、
+ * Benjamin 同 Jason 唔會收到新單、個人 WhatsApp、已派對話唔改負責人、
  * 已完成唔重開、舊 boot key 唔再改派、Ken 只見自己負責的對話。
  */
 import fs from "fs";
@@ -414,7 +415,7 @@ async function main(): Promise<number> {
       once.applied === true &&
         once.reassigned === 4 &&
         once.already === 2 &&
-        sourceAssign.CS360_ASSIGN_USERNAME === "ken" &&
+        sourceAssign.CS360_ROTATION_USERNAMES.join(",") === "eddie,wing,ken" &&
         newMarker?.key === sourceAssign.CS360_PAIR_ONCE_KEY &&
         oldMarker == null &&
         openComposite.assignee_staff_id === kenId &&
@@ -531,11 +532,11 @@ async function main(): Promise<number> {
     });
     const storedFb = site.upsertSiteComment(fbComposite.items[0]!);
     check(
-      "Facebook 留言 composite post id 派畀 Ken，公司游標唔推進",
+      "Facebook 留言 composite post id 派畀 Eddie（Ken 之後），公司游標唔推進",
       fbComposite.items[0]?.meta_post_id === FB_COMPOSITE &&
         storedFb.ok &&
         storedFb.created === true &&
-        storedFb.assigneeStaffId === kenId &&
+        storedFb.assigneeStaffId === eddieId &&
         storedFb.comment.meta_surface === "comment" &&
         storedFb.comment.body === "想問 Ferrari" &&
         cursorOf(appDb)?.version === 1 &&
@@ -565,10 +566,10 @@ async function main(): Promise<number> {
     });
     const storedFbReel = site.upsertSiteComment(fbReel.items[0]!);
     check(
-      "Facebook 留言用 Reel／video id 而唔係 composite，仍然派畀 Ken",
+      "Facebook 留言用 Reel／video id 而唔係 composite，輪到 Wing",
       fbReel.items[0]?.meta_post_id === FB_REEL &&
         storedFbReel.ok &&
-        storedFbReel.assigneeStaffId === kenId &&
+        storedFbReel.assigneeStaffId === wingId &&
         cursorOf(appDb)?.version === 1
     );
 
@@ -597,7 +598,7 @@ async function main(): Promise<number> {
     });
     const storedIg = site.upsertSiteComment(igMedia.items[0]!);
     check(
-      "Instagram 留言 media id 派畀 Ken",
+      "Instagram 留言 media id 輪到 Ken",
       igMedia.items[0]?.meta_post_id === IG_MEDIA &&
         storedIg.ok &&
         storedIg.comment.source === "instagram" &&
@@ -629,11 +630,11 @@ async function main(): Promise<number> {
     });
     const storedShort = site.upsertSiteComment(igShort.items[0]!);
     check(
-      "Instagram 留言只有 Reel shortcode permalink 都仍然派畀 Ken",
+      "Instagram 留言只有 Reel shortcode permalink 都仍然入 360 CS 輪流，呢則係 Eddie",
       igShort.items[0]?.meta_post_id == null &&
         igShort.items[0]?.meta_post_permalink === IG_REEL_URL &&
         storedShort.ok &&
-        storedShort.assigneeStaffId === kenId &&
+        storedShort.assigneeStaffId === eddieId &&
         cursorOf(appDb)?.version === 1
     );
 
@@ -662,12 +663,12 @@ async function main(): Promise<number> {
     });
     const storedIgDm = site.upsertSiteComment(igDm.items[0]!);
     check(
-      "Instagram 私訊用 ig_id 派畀 Ken，客戶句子保留",
+      "Instagram 私訊用 ig_id 輪到 Wing，客戶句子保留",
       igDm.items[0]?.meta_surface === "message" &&
         igDm.items[0]?.meta_post_id === IG_ID &&
         igDm.items[0]?.body === "幾多錢" &&
         storedIgDm.ok &&
-        storedIgDm.assigneeStaffId === kenId &&
+        storedIgDm.assigneeStaffId === wingId &&
         storedIgDm.comment.body === "幾多錢" &&
         cursorOf(appDb)?.version === 1
     );
@@ -697,7 +698,7 @@ async function main(): Promise<number> {
     });
     const storedFbDm = site.upsertSiteComment(fbDm.items[0]!);
     check(
-      "Facebook Messenger 由呢條 Reel 私訊仍然派畀 Ken",
+      "Facebook Messenger 由呢條 Reel 私訊輪到 Ken",
       fbDm.items[0]?.meta_surface === "message" &&
         fbDm.items[0]?.meta_post_id === FB_REEL &&
         fbDm.items[0]?.meta_post_permalink === FB_REEL_URL &&
@@ -741,10 +742,10 @@ async function main(): Promise<number> {
     const routedWaFb = waFb.messages[0] ? wa.routeWhatsAppInbound(waFb.messages[0]) : null;
     const waFbRow = stored(appDb, "whatsapp", "wamid.FERRARI-FB");
     check(
-      "WhatsApp click 帶 Facebook Reel composite 派畀 Ken，句子唔係 headline",
+      "WhatsApp click 帶 Facebook Reel composite 輪到 Eddie，句子唔係 headline",
       !!routedWaFb?.ok &&
         routedWaFb.created === true &&
-        routedWaFb.assigneeStaffId === kenId &&
+        routedWaFb.assigneeStaffId === eddieId &&
         waFbRow?.body === "想問呢條 FB Reel" &&
         waFbRow.meta_post_id === FB_COMPOSITE &&
         waFbRow.meta_post_permalink === FB_REEL_URL &&
@@ -787,9 +788,9 @@ async function main(): Promise<number> {
     const routedWaIg = waIg.messages[0] ? wa.routeWhatsAppInbound(waIg.messages[0]) : null;
     const waIgRow = stored(appDb, "whatsapp", "wamid.FERRARI-IG");
     check(
-      "WhatsApp click 帶 Instagram media id 仍然派畀 Ken",
+      "WhatsApp click 帶 Instagram media id 輪到 Wing",
       !!routedWaIg?.ok &&
-        routedWaIg.assigneeStaffId === kenId &&
+        routedWaIg.assigneeStaffId === wingId &&
         waIgRow?.meta_post_id === IG_MEDIA &&
         waIgRow.meta_post_permalink === IG_REEL_URL &&
         waIgRow.body === "想問呢條 IG Reel" &&
@@ -816,11 +817,11 @@ async function main(): Promise<number> {
       meta_post_permalink: `https://www.facebook.com/permalink.php?story_fbid=${FB_STORY}&id=317388328327472`,
     });
     check(
-      "專頁 id 加 Reel id 同 story_fbid permalink 都派畀 Ken",
+      "專頁 id 加 Reel id 輪到 Ken，story_fbid permalink 輪到 Eddie",
       pageVideo.ok &&
         pageVideo.assigneeStaffId === kenId &&
         storyLink.ok &&
-        storyLink.assigneeStaffId === kenId &&
+        storyLink.assigneeStaffId === eddieId &&
         cursorOf(appDb)?.version === 1
     );
 
@@ -841,7 +842,7 @@ async function main(): Promise<number> {
         secondOther.assigneeStaffId === wingId &&
         cursorOf(appDb)?.last_username === "wing" &&
         cursorOf(appDb)?.version === 2 &&
-        pairCursorOf(appDb)?.last_username === "ken"
+        pairCursorOf(appDb)?.last_username === "eddie"
     );
     appDb.prepare(`UPDATE staff_reply_sla SET suspended_until = ? WHERE staff_id = ?`).run(SLA_UNTIL, kenId);
     const thirdOther = site.upsertSiteComment({
@@ -889,12 +890,14 @@ async function main(): Promise<number> {
       meta_post_permalink: `https://www.instagram.com/p/${SHORTCODE}/`,
     });
     check(
-      "Ken 暫停期間，360 CS 仍然派 Ken，唔改派 Benjamin，暫停紀錄同公司游標都唔變",
+      "Ken 暫停期間，輪到 Wing 就仍然派 Wing，唔改派 Benjamin，暫停紀錄同公司游標都唔變",
       duringPause.ok &&
-        duringPause.assigneeStaffId === kenId &&
+        duringPause.assigneeStaffId === wingId &&
+        duringPause.assigneeStaffId !== benjaminId &&
+        duringPause.assigneeStaffId !== jasonId &&
         cursorOf(appDb)?.last_username === "wing" &&
         cursorOf(appDb)?.version === 4 &&
-        pairCursorOf(appDb)?.last_username === "ken" &&
+        pairCursorOf(appDb)?.last_username === "wing" &&
         slaOf(appDb, kenId)?.suspended_until === SLA_UNTIL &&
         slaOf(appDb, kenId)?.delay_count === 2 &&
         slaOf(appDb, kenId)?.updated_at === SLA_UPDATED
@@ -922,7 +925,7 @@ async function main(): Promise<number> {
       personal.ok &&
         personal.assigneeStaffId === wingId &&
         cursorOf(appDb)?.version === 4 &&
-        pairCursorOf(appDb)?.last_username === "ken"
+        pairCursorOf(appDb)?.last_username === "wing"
     );
     const personalText = wa.routeWhatsAppInbound({
       toPhone: "85261110001",
@@ -938,7 +941,7 @@ async function main(): Promise<number> {
       personalText.ok &&
         personalText.assigneeStaffId === wingId &&
         cursorOf(appDb)?.version === 4 &&
-        pairCursorOf(appDb)?.last_username === "ken"
+        pairCursorOf(appDb)?.last_username === "wing"
     );
 
     const sameDone = site.upsertSiteComment({
@@ -972,10 +975,12 @@ async function main(): Promise<number> {
     });
     const reopenedRow = stored(appDb, "facebook", "hist-done-reopen");
     check(
-      "已完成跟進如果產品本身會重開，重開之後派 Ken，caption 保留",
+      "已完成跟進如果產品本身會重開，重開之後保持原負責人 Eddie，唔進入 360 CS 輪流，caption 保留",
       reopened.ok &&
         reopenedRow.status === "open" &&
-        reopenedRow.assignee_staff_id === kenId &&
+        reopenedRow.assignee_staff_id === eddieId &&
+        pairCursorOf(appDb)?.last_username === "wing" &&
+        cursorOf(appDb)?.version === 4 &&
         reopenedRow.body === "幾多錢，可唔可以睇車" &&
         reopenedRow.meta_post_caption === "重開 caption"
     );
@@ -1021,7 +1026,7 @@ async function main(): Promise<number> {
       meta_post_caption: "Ferrari 360 Challenge Stradale Rosso",
     });
     check(
-      "新 360 CS 只派 Ken；Benjamin 暫停都唔會派畀佢，caption 唔算，公司游標唔推進",
+      "輪到 Ken 的新 360 CS 派 Ken；Benjamin 暫停都唔會派畀佢，caption 唔算，公司游標唔推進",
       preferKen.ok &&
         preferKen.assigneeStaffId === kenId &&
         preferKen.comment.body === "360 CS 幾多錢" &&
@@ -1049,11 +1054,15 @@ async function main(): Promise<number> {
       body: "想問 360 challenge stradale",
     });
     check(
-      "兩位都暫停，新的 360 CS 仍然只派 Ken，唔改逾時次數",
+      "Ken 暫停就跳過佢，派 Eddie 然後 Wing，唔派 Benjamin，唔改逾時次數",
       bothFirst.ok &&
-        bothFirst.assigneeStaffId === kenId &&
+        bothFirst.assigneeStaffId === eddieId &&
+        bothFirst.assigneeStaffId !== benjaminId &&
+        bothFirst.assigneeStaffId !== jasonId &&
         bothSecond.ok &&
-        bothSecond.assigneeStaffId === kenId &&
+        bothSecond.assigneeStaffId === wingId &&
+        bothSecond.assigneeStaffId !== benjaminId &&
+        bothSecond.assigneeStaffId !== jasonId &&
         cursorOf(appDb)?.version === 4 &&
         slaOf(appDb, benjaminId)?.delay_count === 1 &&
         slaOf(appDb, benjaminId)?.suspended_until === SLA_UNTIL &&
@@ -1101,12 +1110,12 @@ async function main(): Promise<number> {
       metaPostId: OTHER_AD_ID,
     });
     check(
-      "fb.me/4qUBixkb2 同 CTWA source_id 都派 Ken，其他短連結同光是 360 仍然公司輪流",
+      "fb.me/4qUBixkb2 輪到 Ken、CTWA source_id 輪到 Eddie，其他短連結同光是 360 仍然公司輪流",
       shortOnly.ok &&
         shortOnly.assigneeStaffId === kenId &&
         shortOnly.comment.meta_post_permalink === FB_ME_SHORT &&
         adOnly.ok &&
-        adOnly.assigneeStaffId === kenId &&
+        adOnly.assigneeStaffId === eddieId &&
         adOnly.comment.meta_post_id === CTWA_SOURCE_ID &&
         otherShort.ok &&
         otherShort.assigneeStaffId === kenId &&
@@ -1114,7 +1123,7 @@ async function main(): Promise<number> {
         bareCompany.assigneeStaffId === eddieId &&
         cursorOf(appDb)?.last_username === "eddie" &&
         cursorOf(appDb)?.version === 6 &&
-        pairCursorOf(appDb)?.last_username === "ken" &&
+        pairCursorOf(appDb)?.last_username === "eddie" &&
         slaOf(appDb, kenId)?.delay_count === 2 &&
         slaOf(appDb, benjaminId)?.delay_count === 1
     );
@@ -1225,9 +1234,142 @@ async function main(): Promise<number> {
       )
       .all() as Array<{ username: string }>;
     check(
-      "新入站的呢條 Reel 全部派 Ken，Ken 暫停都唔改派 Benjamin",
+      "新入站的呢條 Reel 按 Eddie → Wing → Ken 輪流，Ken 暫停嗰則派 Wing，唔派 Benjamin",
       pinnedNames.map((row) => row.username).join(",") ===
-        "ken,ken,ken,ken,ken,ken,ken,ken,ken,ken,ken"
+        "eddie,wing,ken,eddie,wing,ken,eddie,wing,ken,eddie,wing"
+    );
+
+    const companyBeforeRotation = cursorOf(appDb);
+    appDb.prepare(`DELETE FROM cs360_assign_state`).run();
+    appDb.prepare(`DELETE FROM staff_reply_sla WHERE staff_id IN (?, ?, ?)`).run(eddieId, wingId, kenId);
+    const fresh360 = (externalId: string) =>
+      site.upsertSiteComment({
+        source: "facebook",
+        external_id: externalId,
+        author_name: externalId,
+        body: "360 CS 幾多錢",
+        meta_sender_id: externalId,
+        meta_surface: "comment",
+        meta_post_id: OTHER_POST,
+      });
+    const rotated = [fresh360("rot-1"), fresh360("rot-2"), fresh360("rot-3"), fresh360("rot-4")];
+    const rotatedNames = rotated.map((row) => (row.ok ? usernameOf(appDb!, row.assigneeStaffId) : "fail"));
+    check(
+      "清走游標之後，連續新 360 CS 係 Eddie → Wing → Ken → Eddie，Benjamin 同 Jason 唔會收到，公司游標唔前進",
+      rotated.every((row) => row.ok) &&
+        rotatedNames.join(",") === "eddie,wing,ken,eddie" &&
+        !rotatedNames.includes("benjamin") &&
+        !rotatedNames.includes("jason") &&
+        cursorOf(appDb)?.last_username === companyBeforeRotation?.last_username &&
+        cursorOf(appDb)?.version === companyBeforeRotation?.version &&
+        cursorOf(appDb)?.last_staff_id === companyBeforeRotation?.last_staff_id &&
+        pairCursorOf(appDb)?.last_username === "eddie" &&
+        pairCursorOf(appDb)?.version === 4,
+      rotatedNames.join(",")
+    );
+    const companyAfterPool = site.upsertSiteComment({
+      source: "facebook",
+      external_id: "rot-company-next",
+      author_name: "公司線下一則",
+      body: "普通查詢，另一條帖",
+      meta_sender_id: "rot-company",
+      meta_surface: "comment",
+      meta_post_id: "7777777777_8888888888",
+    });
+    check(
+      "360 CS 輪流之後公司線只前進一格到 Wing，360 CS 游標唔被公司線推進",
+      companyAfterPool.ok &&
+        companyAfterPool.assigneeStaffId === wingId &&
+        cursorOf(appDb)?.version === (companyBeforeRotation?.version ?? 0) + 1 &&
+        cursorOf(appDb)?.last_username === "wing" &&
+        pairCursorOf(appDb)?.last_username === "eddie" &&
+        pairCursorOf(appDb)?.version === 4
+    );
+
+    const pauseStaff = appDb.prepare(
+      `INSERT INTO staff_reply_sla (
+         staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at
+       ) VALUES (?, 3, ?, ?, 1, ?)`
+    );
+    pauseStaff.run(eddieId, SLA_FROM, SLA_UNTIL, SLA_UPDATED);
+    const skipEddie = [fresh360("rot-5"), fresh360("rot-6")];
+    const skipNames = skipEddie.map((row) => (row.ok ? usernameOf(appDb!, row.assigneeStaffId) : "fail"));
+    check(
+      "Eddie 暫停就跳過，下一則 Wing 然後 Ken，唔派 Benjamin 或 Jason，公司游標唔前進",
+      skipEddie.every((row) => row.ok) &&
+        skipNames.join(",") === "wing,ken" &&
+        !skipNames.includes("benjamin") &&
+        !skipNames.includes("jason") &&
+        cursorOf(appDb)?.version === (companyBeforeRotation?.version ?? 0) + 1 &&
+        slaOf(appDb, eddieId)?.delay_count === 3 &&
+        slaOf(appDb, eddieId)?.suspended_until === SLA_UNTIL,
+      skipNames.join(",")
+    );
+    pauseStaff.run(wingId, SLA_FROM, SLA_UNTIL, SLA_UPDATED);
+    pauseStaff.run(kenId, SLA_FROM, SLA_UNTIL, SLA_UPDATED);
+    const allPaused = fresh360("rot-7");
+    const allPausedName = allPaused.ok ? usernameOf(appDb!, allPaused.assigneeStaffId) : "fail";
+    check(
+      "Eddie、Wing、Ken 都暫停，新的 360 CS 仍然喺呢三位入面輪流，呢則係 Eddie，唔派 Benjamin 或 Jason，逾時次數唔改",
+      allPaused.ok &&
+        allPausedName === "eddie" &&
+        pairCursorOf(appDb)?.last_username === "eddie" &&
+        slaOf(appDb, eddieId)?.delay_count === 3 &&
+        slaOf(appDb, wingId)?.delay_count === 3 &&
+        slaOf(appDb, kenId)?.delay_count === 3 &&
+        cursorOf(appDb)?.version === (companyBeforeRotation?.version ?? 0) + 1,
+      allPausedName ?? "missing"
+    );
+
+    const keptBefore = {
+      benjamin: stored(appDb, "instagram", "hist-keep-benjamin").assignee_staff_id,
+      ken: stored(appDb, "whatsapp", "hist-keep-ken").assignee_staff_id,
+      pair: pairCursorOf(appDb)?.version,
+      company: cursorOf(appDb)?.version,
+    };
+    const benFollow = site.upsertSiteComment({
+      source: "instagram",
+      external_id: "hist-keep-benjamin",
+      author_name: "歷史 Benjamin",
+      body: "360 challenge stradale 價錢，再問一次",
+      meta_surface: "comment",
+      meta_sender_id: "ben-follow",
+    });
+    const kenFollow = wa.routeWhatsAppInbound({
+      toPhone: COMPANY_WHATSAPP_PHONE,
+      fromPhone: "85290001111",
+      body: "360 CS 再問",
+      externalId: "hist-keep-ken",
+      authorName: "歷史 Ken",
+    });
+    appDb
+      .prepare(
+        `INSERT INTO comments (
+           source, external_id, author_name, body, status, assignee_staff_id, intake_kind, meta_surface
+         ) VALUES ('facebook', 'hist-keep-jason', 'Jason 已派', '360 CS 已派', 'open', ?, 'site_comment', 'comment')`
+      )
+      .run(jasonId);
+    const jasonFollow = site.upsertSiteComment({
+      source: "facebook",
+      external_id: "hist-keep-jason",
+      author_name: "Jason 已派",
+      body: "360 CS 再問多句",
+      meta_surface: "comment",
+      meta_sender_id: "jason-keep",
+    });
+    check(
+      "已派給 Benjamin、Ken、Jason 的 360 CS 跟進都唔改負責人，兩個游標都唔前進",
+      benFollow.ok &&
+        stored(appDb, "instagram", "hist-keep-benjamin").assignee_staff_id === benjaminId &&
+        stored(appDb, "instagram", "hist-keep-benjamin").assignee_staff_id === keptBefore.benjamin &&
+        kenFollow.ok &&
+        stored(appDb, "whatsapp", "hist-keep-ken").assignee_staff_id === kenId &&
+        stored(appDb, "whatsapp", "hist-keep-ken").assignee_staff_id === keptBefore.ken &&
+        jasonFollow.ok &&
+        jasonFollow.assigneeStaffId === jasonId &&
+        stored(appDb, "facebook", "hist-keep-jason").assignee_staff_id === jasonId &&
+        pairCursorOf(appDb)?.version === keptBefore.pair &&
+        cursorOf(appDb)?.version === keptBefore.company
     );
 
     if (failures.length) {

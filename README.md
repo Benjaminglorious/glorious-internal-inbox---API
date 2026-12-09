@@ -102,12 +102,12 @@ Glorious2026!
 | 姓名 | 帳號 | 角色 |
 |------|------|------|
 | Tony Chan | `tony` | 管理員 |
-| Eddie Lau | `eddie` | 管理員 |
+| Eddie Lau | `eddie` | 管理員（仍然參與公司線。新的 360 CS 同 Wing、Ken 輪流） |
 | Benjamin | `benjamin` | 管理員（同 Tony：唔參與公司線自動派單，新的 360 CS 亦唔再派畀佢）。唔會降做同事 |
 | Vivian | `vivian` | 管理員（同 Tony：唔參與公司線自動派單） |
 | Raymond Chan | `raymond` | 管理員（同 Tony：唔參與公司線自動派單） |
-| Ken Kan | `ken` | 同事（參與公司線自動派單，排喺 Jason 後面。新的 360 CS 只派畀佢，暫停都仍然派佢） |
-| Wing Cheng | `wing` | 同事 |
+| Ken Kan | `ken` | 同事（參與公司線自動派單，排喺 Wing 後面。新的 360 CS 同 Eddie、Wing 輪流，暫停就跳過） |
+| Wing Cheng | `wing` | 同事（參與公司線自動派單。新的 360 CS 同 Eddie、Ken 輪流） |
 | Jason (ex-staff) | `jason` | 同事，帳號收藏（`active=0`）。登入用戶名仍然係 `jason`。唔參與任何新的自動派單；即使之後重新啟用都唔會再入公司線，除非改排除名單 |
 
 舊收藏種子（`kaixin` `ming` `mei` `ho` `yan` `chun` `sze` `kit` `yuki`）唔再寫入。正式庫如果佢哋仲喺 `staff.id` 5–13，下次啟動會刪走，同事名單唔再顯示。
@@ -436,7 +436,7 @@ Seed 會寫入公司總機：
 `routeWhatsAppInbound({ toPhone, fromPhone, body, externalId })`（`src/services/whatsapp.ts`）：
 
 1. **同事個人號**（`kind = staff` 而且啟用）→ 該對話／留言自動派畀綁定嘅同事。
-2. **公司總機 `85221740001`** → 按固定輪流派畀下一位在職同事：**Eddie → Wing → 其餘在職、未排除同事（按 staff id，排喺 Wing 後面）**。唔會計未完成（open + in_progress）數量。游標存在 `auto_assign_state`，重啟同多個 instance 都沿用上一位。**Tony、Benjamin、Vivian、Raymond、Jason 唔參與自動派單**（管理員仍然可以人手改派）。Benjamin 仍然係管理員。Jason 的登入用戶名仍然係 `jason`，顯示名係 `Jason (ex-staff)`，帳號收藏。Ken 會參與，排喺 Wing 後面。Eddie 都係管理員，但仍然參與。如果上一位已停用、被排除或不存在，就由次序入面下一位仍然符合資格嘅同事接。未有游標時由 Eddie（或第一位符合資格嘅同事）開始。公司總機如果係 360 CS（指定 Reel，包括 fb.me 同 CTWA，或者客戶自己的句子問 360 CS／360 Challenge Stradale），新對話只派 Ken，用 `cs360_assign_state`，唔推進公司輪流。Ken 暫停都仍然派 Ken，唔會改派 Benjamin。已經派咗給 Benjamin 的對話維持原負責人。光是「360」或者 caption 唔算。同事個人號仍然派畀綁定同事。
+2. **公司總機 `85221740001`** → 按固定輪流派畀下一位在職同事：**Eddie → Wing → 其餘在職、未排除同事（按 staff id，排喺 Wing 後面）**。唔會計未完成（open + in_progress）數量。游標存在 `auto_assign_state`，重啟同多個 instance 都沿用上一位。**Tony、Benjamin、Vivian、Raymond、Jason 唔參與自動派單**（管理員仍然可以人手改派）。Benjamin 仍然係管理員。Jason 的登入用戶名仍然係 `jason`，顯示名係 `Jason (ex-staff)`，帳號收藏。Ken 會參與，排喺 Wing 後面。Eddie 都係管理員，但仍然參與。如果上一位已停用、被排除或不存在，就由次序入面下一位仍然符合資格嘅同事接。未有游標時由 Eddie（或第一位符合資格嘅同事）開始。公司總機如果係 360 CS（指定 Reel，包括 fb.me 同 CTWA，或者客戶自己的句子問 360 CS／360 Challenge Stradale），新對話按 **Eddie → Wing → Ken** 輪流，用 `cs360_assign_state`，唔推進公司輪流。其中一位暫停就跳過；三位都暫停就仍然喺呢三位入面輪流，唔會改派 Benjamin 或 Jason。已經派咗的對話維持原負責人。光是「360」或者 caption 唔算。同事個人號仍然派畀綁定同事。
 3. **未知或已停用號碼** → 仍然入庫（來源 `whatsapp`、狀態未處理），但**未派單**，並喺伺服器 log 記一筆。綁定同事已停用時同樣未派。
 
 有 `external_id` 時用佢做冪等鍵（webhook 重試唔會開新留言，亦唔會改走公司總機已派嘅同事）。冇 `external_id` 時，同一對「收件線路 + 寄件人」合成一條對話，新內容會附加。
@@ -578,7 +578,7 @@ Verify token = `WEBHOOK_VERIFY_TOKEN`。
 
 本地預設 SQLite（`better-sqlite3`），檔案喺 `data/inbox.db`（已加入 `.gitignore`）。設定 `DATABASE_URL` 或 `POSTGRES_URL` 就改用 PostgreSQL（`pg`，參數化查詢）。正式環境用 Render Postgres，見上面「Render」。兩種庫都係開機時對齊 schema。
 
-派單規則（seed／未指派留言／公司 WhatsApp 總機／網站留言）：**固定輪流，唔計未完成數**。次序係 **Eddie → Wing → 其餘 `active=1`、未排除同事（按 staff id，排喺 Wing 後面）**。上一位寫入 `auto_assign_state`（`last_staff_id`、`last_username`）。**Tony（`username=tony`）、Benjamin（`username=benjamin`）、Vivian（`username=vivian`）、Raymond Chan（`username=raymond`）、Jason Cheng（`username=jason`）唔參與自動派單**，即使在職。Benjamin 仍然係管理員。Jason 的顯示名係 `Jason (ex-staff)`，帳號收藏，登入用戶名仍然係 `jason`。Ken Kan（`username=ken`）係同事，會參與。排除係用戶名名單，唔係所有管理員（Eddie 仍然參與）。收藏（`active=0`）唔會被派單，登入之後開唔到收件箱。優先名單係 `eddie`、`wing`；Ken 同其他在職、未排除同事排喺 Wing 後面（按 staff id）。新的 360 CS 只派 Ken，唔輪流 Benjamin 或 Jason；已經派咗給 Benjamin 或 Jason 的對話唔會改負責人。管理員可以人手改派，包括派畀 Tony、Benjamin、Vivian、Raymond、Jason 同 Ken。`npm run seed` 會清走輪流游標，再由 Eddie 開始派示範留言。
+派單規則（seed／未指派留言／公司 WhatsApp 總機／網站留言）：**固定輪流，唔計未完成數**。次序係 **Eddie → Wing → 其餘 `active=1`、未排除同事（按 staff id，排喺 Wing 後面）**。上一位寫入 `auto_assign_state`（`last_staff_id`、`last_username`）。**Tony（`username=tony`）、Benjamin（`username=benjamin`）、Vivian（`username=vivian`）、Raymond Chan（`username=raymond`）、Jason Cheng（`username=jason`）唔參與自動派單**，即使在職。Benjamin 仍然係管理員。Jason 的顯示名係 `Jason (ex-staff)`，帳號收藏，登入用戶名仍然係 `jason`。Ken Kan（`username=ken`）係同事，會參與。排除係用戶名名單，唔係所有管理員（Eddie 仍然參與）。收藏（`active=0`）唔會被派單，登入之後開唔到收件箱。優先名單係 `eddie`、`wing`；Ken 同其他在職、未排除同事排喺 Wing 後面（按 staff id）。新的 360 CS 按 Eddie → Wing → Ken 輪流（`cs360_assign_state`，同公司線游標分開）。Benjamin 同 Jason 唔會收到新的 360 CS。其中一位暫停就跳過；三位都暫停就仍然喺呢三位入面輪流。已經派咗的對話（包括 Benjamin 或 Jason）唔會改負責人。管理員可以人手改派，包括派畀 Tony、Benjamin、Vivian、Raymond、Jason 同 Ken。`npm run seed` 會清走輪流游標，再由 Eddie 開始派示範留言。
 
 如果資料庫係舊版本（未有 `whatsapp`、未有 `instagram`，或者未有 `intake_kind`／`origin_site`），啟動時會自動重建 `comments` 表。原有留言 id、內容同負責人都保留。舊嘅網站留言會標成 `site_comment`；舊嘅 WhatsApp 會標成 `whatsapp_click`，`origin_site` 留空（直接 WhatsApp）。
 
