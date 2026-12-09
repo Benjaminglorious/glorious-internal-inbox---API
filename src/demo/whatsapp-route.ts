@@ -1325,11 +1325,18 @@ async function checkReferralPostCapture(
       appDb
         .prepare(
           `INSERT INTO staff (username, display_name, password_hash, is_admin, active)
-           VALUES ('benjamin', 'Benjamin', 'x', 1, 1), ('ken', 'Ken Kan', 'x', 0, 1)`
+           VALUES ('eddie', 'Eddie Lau', 'x', 1, 1),
+                  ('wing', 'Wing Cheng', 'x', 0, 1),
+                  ('jason', 'Jason Cheng', 'x', 0, 1),
+                  ('benjamin', 'Benjamin', 'x', 1, 1),
+                  ('ken', 'Ken Kan', 'x', 0, 1)`
         )
         .run();
       const idOf = (username: string) =>
         (appDb.prepare(`SELECT id FROM staff WHERE username = ?`).get(username) as { id: number }).id;
+      const eddieId = idOf("eddie");
+      const wingId = idOf("wing");
+      const jasonId = idOf("jason");
       const benjaminId = idOf("benjamin");
       const kenId = idOf("ken");
       const personalId = Number(
@@ -1348,7 +1355,7 @@ async function checkReferralPostCapture(
         .run(personalId);
       const shortOnly = wa.routeWhatsAppInbound({
         toPhone: COMPANY_WHATSAPP_PHONE,
-        fromPhone: "85296660001",
+        fromPhone: "85297770001",
         body: "短連結入嚟",
         externalId: "wamid.CS360-SHORT",
         metaPostPermalink: "https://fb.me/4qUBixkb2",
@@ -1356,7 +1363,7 @@ async function checkReferralPostCapture(
       });
       const adOnly = wa.routeWhatsAppInbound({
         toPhone: COMPANY_WHATSAPP_PHONE,
-        fromPhone: "85296660002",
+        fromPhone: "85297770002",
         body: "只有廣告編號",
         externalId: "wamid.CS360-AD",
         metaPostId: "120248960422070289",
@@ -1364,7 +1371,7 @@ async function checkReferralPostCapture(
       });
       const asked = wa.routeWhatsAppInbound({
         toPhone: COMPANY_WHATSAPP_PHONE,
-        fromPhone: "85296660003",
+        fromPhone: "85297770003",
         body: "360 CS 幾多錢",
         externalId: "wamid.CS360-TEXT",
         metaPostPermalink: "https://fb.me/glorious-alphard",
@@ -1372,13 +1379,13 @@ async function checkReferralPostCapture(
       });
       const bare = wa.routeWhatsAppInbound({
         toPhone: COMPANY_WHATSAPP_PHONE,
-        fromPhone: "85296660004",
+        fromPhone: "85297770004",
         body: "想問 360",
         externalId: "wamid.CS360-BARE",
       });
       const personal = wa.routeWhatsAppInbound({
         toPhone: "85262220002",
-        fromPhone: "85296660005",
+        fromPhone: "85297770005",
         body: "360 Challenge Stradale 價錢",
         externalId: "wamid.CS360-PERSONAL",
         metaPostPermalink: "https://fb.me/4qUBixkb2",
@@ -1390,14 +1397,18 @@ async function checkReferralPostCapture(
       const pairAfter = appDb
         .prepare(`SELECT last_username, version FROM cs360_assign_state WHERE id = 1`)
         .get() as { last_username: string; version: number } | undefined;
-      if (!shortOnly.ok || shortOnly.assigneeStaffId !== kenId) {
-        throw new Error(`短連結應派 Ken，實際 ${shortOnly.ok ? shortOnly.assigneeStaffId : shortOnly.error}`);
+      if (!shortOnly.ok || shortOnly.assigneeStaffId !== eddieId) {
+        throw new Error(`短連結應派 Eddie，實際 ${shortOnly.ok ? shortOnly.assigneeStaffId : shortOnly.error}`);
       }
-      if (!adOnly.ok || adOnly.assigneeStaffId !== kenId) {
-        throw new Error(`CTWA source_id 應派 Ken，實際 ${adOnly.ok ? adOnly.assigneeStaffId : adOnly.error}`);
+      if (!adOnly.ok || adOnly.assigneeStaffId !== wingId) {
+        throw new Error(`CTWA source_id 應派 Wing，實際 ${adOnly.ok ? adOnly.assigneeStaffId : adOnly.error}`);
       }
       if (!asked.ok || asked.assigneeStaffId !== kenId) {
         throw new Error(`360 CS 句子應派 Ken，實際 ${asked.ok ? asked.assigneeStaffId : asked.error}`);
+      }
+      const poolIds = [shortOnly.assigneeStaffId, adOnly.assigneeStaffId, asked.ok ? asked.assigneeStaffId : null];
+      if (poolIds.includes(benjaminId) || poolIds.includes(jasonId)) {
+        throw new Error(`新的 360 CS 唔可以派 Benjamin 或 Jason，實際 ${poolIds.join(",")}`);
       }
       if (!bare.ok || bare.assigneeStaffId == null) {
         throw new Error(`光是 360 應該公司輪流，實際 ${bare.ok ? bare.assigneeStaffId : bare.error}`);
@@ -1424,7 +1435,7 @@ async function checkReferralPostCapture(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       check(
-        "WhatsApp：fb.me/4qUBixkb2、CTWA source_id 同 360 CS 句子只派 Ken，個人線同光是 360 唔入配對，公司游標唔會被 360 CS 推進",
+        "WhatsApp：fb.me/4qUBixkb2、CTWA source_id 同 360 CS 句子輪流 Eddie → Wing → Ken，Benjamin 同 Jason 唔會收到，個人線同光是 360 唔入配對，公司游標唔會被 360 CS 推進",
         message === "__rollback_360_cs__",
         message === "__rollback_360_cs__" ? undefined : message
       );

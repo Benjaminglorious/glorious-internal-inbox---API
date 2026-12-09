@@ -675,6 +675,7 @@ function resetReplySlaOnceOnBoot(): void {
 /**
  * 一次過：未完成、而且係 360 CS 的對話改入 Benjamin／Ken。
  * 標記 assign_360_cs_benjamin_ken_20261201 寫入之後，重啟唔會再改派。
+ * 新的 Eddie → Wing → Ken 輪流唔經呢度，亦唔好另開新 key 去改已派對話。
  * 舊標記 assign_ferrari_360_cs_reel_ken_20261123 已經跑過，唔會再寫。
  * 已完成唔會改，亦唔會重開。唔改回覆逾時次數或暫停。
  * Benjamin 或 Ken 未在職就唔寫標記，下次啟動再試。

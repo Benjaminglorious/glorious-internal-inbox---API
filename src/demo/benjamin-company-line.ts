@@ -1,8 +1,8 @@
 /**
  * Benjamin 任何時間都唔參與公司線自動派單，而且仍然係管理員。
  * 2026-12-01 00:00:00 Asia/Hong_Kong 曾經係佢加入輪流的開始。而家呢個時刻只係示範鎖鐘錨點。
- * 360 CS 的新對話只派 Ken，用 cs360_assign_state，唔郁 auto_assign_state。
- * 已經派咗給 Benjamin 的未完成對話保持。Ken 暫停都仍然派 Ken。
+ * 360 CS 的新對話輪流 Eddie → Wing → Ken，用 cs360_assign_state，唔郁 auto_assign_state。
+ * 已經派咗給 Benjamin 的未完成對話保持。其中一位暫停就跳過；唔會改派 Benjamin 或 Jason。
  * 已派出去的未完成同已完成對話唔會改負責人、唔會重開。
  *
  * 用臨時 SQLite。牆鐘過咗舊截止都要用顯式時間，唔好靠「而家」先至證明排除。
@@ -459,9 +459,9 @@ async function main(): Promise<number> {
       now: after,
     });
     check(
-      "已是 Benjamin 的未完成 360 CS 保持，已完成唔當配對；新派單只會係 Ken",
+      "已是 Benjamin 的未完成 360 CS 保持，已完成唔當配對；新派單輪流 Eddie → Wing → Ken",
       source.CS360_PAIR_USERNAMES.join(",") === "benjamin,ken" &&
-        source.CS360_ASSIGN_USERNAME === "ken" &&
+        source.CS360_ROTATION_USERNAMES.join(",") === "eddie,wing,ken" &&
         keptOpen.matched === true &&
         keptOpen.staffId === benjaminId &&
         keptDone.matched === false &&
@@ -504,8 +504,8 @@ async function main(): Promise<number> {
     const pairAfterThree = pairCursor(appDb);
     const mainAfterPair = mainCursor(appDb);
     check(
-      "新的 360 CS 三則都派 Ken，而且唔寫公司輪流游標",
-      pairNames.join(",") === "ken,ken,ken" &&
+      "新的 360 CS 三則輪流 Eddie → Wing → Ken，而且唔寫公司輪流游標",
+      pairNames.join(",") === "eddie,wing,ken" &&
         pairAfterThree?.last_username === "ken" &&
         pairAfterThree.version === 3 &&
         mainAfterPair == null,
@@ -552,9 +552,9 @@ async function main(): Promise<number> {
     const preferCursor = pairCursor(appDb);
     const preferMain = mainCursor(appDb);
     check(
-      "Benjamin 暫停時新的 360 CS 仍然派 Ken，唔改逾時次數，亦唔推進公司游標",
-      preferKen === "ken" &&
-        preferCursor?.last_username === "ken" &&
+      "Benjamin 暫停時新的 360 CS 輪到 Eddie，唔派 Benjamin，唔改逾時次數，亦唔推進公司游標",
+      preferKen === "eddie" &&
+        preferCursor?.last_username === "eddie" &&
         preferCursor.version === 4 &&
         preferMain?.version === 2 &&
         preferMain.last_username === "wing" &&
@@ -585,9 +585,11 @@ async function main(): Promise<number> {
     const bothCursor = pairCursor(appDb);
     const bothMain = mainCursor(appDb);
     check(
-      "Ken 暫停都仍然只派 Ken，公司游標同逾時次數都唔變",
-      bothNames.join(",") === "ken,ken" &&
-        bothCursor?.last_username === "ken" &&
+      "Ken 暫停就跳過佢，派 Wing 然後 Eddie，公司游標同逾時次數都唔變",
+      bothNames.join(",") === "wing,eddie" &&
+        !bothNames.includes("benjamin") &&
+        !bothNames.includes("jason") &&
+        bothCursor?.last_username === "eddie" &&
         bothCursor.version === 6 &&
         bothMain?.version === 2 &&
         bothMain.last_username === "wing" &&
@@ -652,7 +654,7 @@ async function main(): Promise<number> {
         commentOf(appDb, "kept-360-open")?.status === "open" &&
         commentOf(appDb, "kept-after-done")?.assignee_staff_id === 14 &&
         commentOf(appDb, "kept-after-done")?.status === "done" &&
-        commentOf(appDb, "wamid.cs-text-1")?.assignee_staff_id === 24 &&
+        commentOf(appDb, "wamid.cs-text-1")?.assignee_staff_id === 1 &&
         commentOf(appDb, "wamid.cs-bare")?.assignee_staff_id === 1
     );
     check(

@@ -14,7 +14,7 @@ import { parseStoredTimestamp } from "../time";
  * 新同事（唔喺優先名單、亦唔喺排除名單）排喺 Wing 後面，以 staff.id 升序。只計 active = 1。
  * 回覆逾時累積 3 次嘅同事，暫停期間同樣跳過。到期（staff_reply_sla.suspended_until，UTC）
  * 就自動回到呢條輪流，唔使管理員恢復，亦唔使靠進程記憶。伺服器暫停中途重啟都一樣。
- * Benjamin 被排除之後，佢的公司線暫停唔會令佢獲派。360 CS 的新對話只派 Ken，暫停都唔會改派 Benjamin。
+ * Benjamin 被排除之後，佢的公司線暫停唔會令佢獲派。360 CS 的新對話輪流 Eddie → Wing → Ken，暫停只會喺呢三位入面跳過。
  * 唔計 open／in_progress 幾多。上一位記喺 auto_assign_state，重啟同多個 instance 共用。
  * 360 CS 唔經呢個游標。
  */
@@ -196,7 +196,7 @@ function chooseNextStaffId(now: Date): number | null {
  * Benjamin 任何時間都唔參與，而且仍然係管理員。Jason 任何時間都唔參與。已派出去的留言唔會喺呢度改走。
  * Ken 會參與。暫停到期自動再參與。Eddie 雖然係管理員都參與。
  * 公司 WhatsApp 總機入站、網站留言 ingest、同未派留言補派都用呢條。
- * 360 CS（見 source-assign.ts）唔經呢度：新對話只派 Ken，用另一個游標，唔推進呢個游標。
+ * 360 CS（見 source-assign.ts）唔經呢度：新對話輪流 Eddie → Wing → Ken，用另一個游標，唔推進呢個游標。
  * 同事個人 WhatsApp 唔經呢度。
  * 游標同今次選擇一齊提交；呼叫方如果包住 transaction，失敗會一齊回滾。
  * 冇游標時由第一位符合資格嘅同事開始（通常係 Eddie）。

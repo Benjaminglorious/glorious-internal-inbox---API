@@ -212,7 +212,7 @@ CREATE TABLE IF NOT EXISTS auto_assign_state (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- 360 CS 分開派游標。只得一行。新派單只寫 Ken。舊列可以係 Benjamin。唔好用 auto_assign_state。
+-- 360 CS 分開派游標。只得一行。新派單輪流 Eddie → Wing → Ken。舊列可以係 Ken 或 Benjamin。唔好用 auto_assign_state。
 CREATE TABLE IF NOT EXISTS cs360_assign_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   last_staff_id INTEGER,

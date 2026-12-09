@@ -51,8 +51,8 @@ import { formatStaffTimestamp, hktYearMonth, parseStoredTimestamp } from "../tim
  * 逾時事件由呢次上線起先寫入 staff_reply_sla_events，唔會用舊 reply_sla 補回。
  * 上線前已到期、尚未記結果的未覆個案，檢查時按原有計時規則重新計，唔會即時補記逾時。
  * 暫停只係唔再入公司線輪流。登入同已派咗嘅留言唔會收。個人線唔受暫停影響。
- * 360 CS 的新對話只派 Ken。Ken 暫停都仍然派 Ken，唔會改派 Benjamin。
- * 已經係 Benjamin 或 Ken 的未完成對話保持原負責人。呢個派單唔寫逾時次數或暫停。
+ * 360 CS 的新對話輪流 Eddie → Wing → Ken。其中一位暫停就跳過；三位都暫停就仍然喺呢三位入面輪流，唔會改派 Benjamin 或 Jason。
+ * 已經有負責人的未完成對話保持原負責人。呢個派單唔寫逾時次數或暫停。
  * 到期靠資料庫嘅 suspended_until 同而家時間比較，唔靠記憶體旗標。
  * 清理欄位失敗都唔會擋住派單。伺服器喺暫停期間重啟，到期一樣自動回到輪流。
  */
