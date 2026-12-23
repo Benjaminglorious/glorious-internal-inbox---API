@@ -355,6 +355,7 @@ CREATE TABLE IF NOT EXISTS staff_reply_sla_month (
 -- staff_jason_ex_staff_20261206：只把 username=jason 的 display_name 改成 Jason (ex-staff)，並設 active=0。唔改用戶名、角色、密碼或已派留言。
 -- staff_reply_sla_clear_benjamin_20261206：只清 Benjamin 的次數、暫停、輪次，同逾時月報事件。
 -- staff_reply_sla_rebaseline_benjamin_20261206：Benjamin 歸零之後，第一次檢查先重計佢未覆個案的時限。
+-- staff_reply_sla_lift_wing_20261223：只提早結束 Wing 而家的暫停。保留 delay_count、suspensions_started 同逾時月報事件。之後再累積 3 次仍然暫停 3 日。
 CREATE TABLE IF NOT EXISTS app_boot_once (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   key TEXT NOT NULL UNIQUE,

@@ -7,6 +7,7 @@ import { autoAssignUnassigned } from "../services/assign";
 import { formatUtcTimestamp } from "../services/reply-sla-clock";
 import {
   applyPause3MonthlyOnce,
+  liftWingReplySlaSuspensionOnce,
   resetBenjaminReplySlaOnce,
   resetKenReplySlaOnce,
   resetStaffReplySlaOnce,
@@ -670,6 +671,7 @@ function resetReplySlaOnceOnBoot(): void {
   }
   resetKenReplySlaOnceOnBoot();
   resetBenjaminReplySlaOnceOnBoot();
+  liftWingReplySlaSuspensionOnceOnBoot();
 }
 
 /**
@@ -770,6 +772,31 @@ function resetBenjaminReplySlaOnceOnBoot(): void {
 }
 
 /**
+ * 2026-12-23 一次過：只提早結束 Wing Cheng 而家的自動派單暫停。
+ * 保留進行中逾時次數同逾時月報事件。標記寫入 app_boot_once 之後，重啟唔會再解除。
+ * 之後再累積 3 次逾時，仍然暫停公司線自動派單 3 日。其他同事唔會改。
+ * 唔改留言負責人，亦唔重開已完成。
+ */
+function liftWingReplySlaSuspensionOnceOnBoot(): void {
+  const result = liftWingReplySlaSuspensionOnce();
+  if (!result.applied) return;
+  const wing = db.prepare(`SELECT id FROM staff WHERE lower(username) = 'wing'`).get() as { id: number } | undefined;
+  if (!wing) {
+    console.log("[boot] Wing Cheng 的暫停解除已標記，但搵唔到 username=wing，未改任何同事。");
+    return;
+  }
+  if (result.staff === 0) {
+    console.log(
+      "[boot] Wing Cheng 的暫停解除已標記。佢而家冇生效中的自動派單暫停，次數同逾時月報事件冇改。之後再累積 3 次逾時仍然暫停 3 日。呢次唔會再跑。"
+    );
+    return;
+  }
+  console.log(
+    "[boot] 已一次過結束 Wing Cheng 而家的自動派單暫停，公司線同新的 360 CS 可以再派畀佢。進行中逾時次數同逾時月報事件保留，唔會歸零亦唔會刪。之後再累積 3 次逾時仍然暫停 3 日。其他同事的次數、暫停同月報事件唔會改。已派對話唔會改派。呢次唔會再跑。"
+  );
+}
+
+/**
  * 2026-11-23 一次過：仍在生效的 7 日暫停改為由原開始起計 3 日。
  * 已經過咗 3 日或以上就結束暫停並把該同事的 delay_count 歸零。
  * 標記寫入之後唔會再縮短。唔改密碼、角色或派單次序，亦唔改 reply_sla。
@@ -786,7 +813,8 @@ function shortenSevenDayPausesOnceOnBoot(): void {
  * npm start 用。空庫寫入全部同事；已有同事（Render Postgres）確保 Benjamin、Vivian、Raymond Chan 係管理員，Ken 係同事。
  * 兩種情況都唔寫示範留言。新帳號用示範密碼；已有 password_hash 唔覆寫。
  * 已有庫會再嘗試刪走 staff.id 5–13（受保護同事喺範圍內就唔刪）。
- * 同事對齊之後跑一次 SLA 重置（已跑過就跳過），再把仍在生效的 7 日暫停改為 3 日（已跑過就跳過），
+ * 同事對齊之後跑一次 SLA 重置（已跑過就跳過），再一次過結束 Wing 而家的暫停但保留次數（已跑過就跳過），
+ * 再把仍在生效的 7 日暫停改為 3 日（已跑過就跳過），
  * 然後一次過把未完成的 360 CS 對話改入 Benjamin／Ken（已跑過就跳過）。
  */
 export function syncStaffOnBoot(): void {

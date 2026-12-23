@@ -201,6 +201,8 @@ async function dbCases(): Promise<void> {
   const passwords = require("../auth/passwords") as typeof import("../auth/passwords");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const assignMod = require("../services/assign") as typeof import("../services/assign");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const sourceAssignMod = require("../services/source-assign") as typeof import("../services/source-assign");
   // 公司輪流同暫停斷言唔跟牆鐘。Benjamin 任何時間都唔參與公司線；見 demo:benjamin-company-line。
   assignMod.setAutoAssignClock(() => assignMod.autoAssignNow(-1000));
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1852,6 +1854,263 @@ async function dbCases(): Promise<void> {
             | { ok: number }
             | undefined
         ) != null
+    );
+
+    const wingLiftAt = parseStoredTimestamp("2026-12-23 04:44:00", "utc") as Date;
+    const wingPauseUntil = "2026-12-26 03:59:40";
+    const wingSlaFull = () =>
+      appDb
+        .prepare(
+          `SELECT delay_count, suspended_from, suspended_until, suspensions_started AS n
+           FROM staff_reply_sla WHERE staff_id = ?`
+        )
+        .get(idOf("wing")) as {
+        delay_count: number;
+        suspended_from: string | null;
+        suspended_until: string | null;
+        n: number;
+      };
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla (staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at)
+         VALUES (?, 1, '2026-12-23 03:59:40', ?, 2, '2026-12-23 03:59:40')
+         ON CONFLICT(staff_id) DO UPDATE SET
+           delay_count = 1,
+           suspended_from = '2026-12-23 03:59:40',
+           suspended_until = excluded.suspended_until,
+           suspensions_started = 2,
+           updated_at = '2026-12-23 03:59:40'`
+      )
+      .run(idOf("wing"), wingPauseUntil);
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla (staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at)
+         VALUES (?, 1, '2026-12-20 00:00:00', '2999-01-01 00:00:00', 1, '2026-12-20 00:00:00')
+         ON CONFLICT(staff_id) DO UPDATE SET
+           delay_count = 1,
+           suspended_from = '2026-12-20 00:00:00',
+           suspended_until = '2999-01-01 00:00:00',
+           suspensions_started = 1,
+           updated_at = '2026-12-20 00:00:00'`
+      )
+      .run(idOf("eddie"));
+    appDb
+      .prepare(
+        `INSERT INTO staff_reply_sla (staff_id, delay_count, suspended_from, suspended_until, suspensions_started, updated_at)
+         VALUES (?, 2, NULL, NULL, 2, '2026-12-20 00:00:00')
+         ON CONFLICT(staff_id) DO UPDATE SET
+           delay_count = 2,
+           suspended_from = NULL,
+           suspended_until = NULL,
+           suspensions_started = 2,
+           updated_at = '2026-12-20 00:00:00'`
+      )
+      .run(idOf("ken"));
+    const wingHeldOpen = addComment(idOf("wing"), "2026-12-22 02:00:00");
+    const wingHeldDone = addComment(idOf("wing"), "2026-12-21 02:00:00");
+    appDb.prepare(`UPDATE comments SET status = 'done' WHERE id = ?`).run(wingHeldDone);
+    appDb
+      .prepare(
+        `INSERT INTO reply_sla (comment_id, inbound_reply_id, inbound_at, count_start_at, due_at, limit_seconds)
+         VALUES (?, NULL, '2026-12-22 02:00:00', '2026-12-22 02:00:00', '2999-01-01 00:00:00', 7200)`
+      )
+      .run(wingHeldOpen);
+    const wingMonthEventsBefore = eventCount(idOf("wing"));
+    for (let i = 0; i < 6; i += 1) {
+      const eventComment = addComment(idOf("wing"), "2026-12-10 02:00:00");
+      appDb.prepare(`UPDATE comments SET status = 'done' WHERE id = ?`).run(eventComment);
+      appDb
+        .prepare(
+          `INSERT INTO staff_reply_sla_events (staff_id, comment_id, reply_sla_id, recorded_at)
+           VALUES (?, ?, NULL, ?)`
+        )
+        .run(idOf("wing"), eventComment, `2026-12-1${i} 04:00:00`);
+    }
+    const eddieEventsHeld = eventCount(idOf("eddie"));
+    const kenEventsHeld = eventCount(idOf("ken"));
+    const eddieSlaHeld = slaRow(idOf("eddie"));
+    const kenSlaHeld = slaRow(idOf("ken"));
+    const jasonSlaHeld = slaRow(idOf("jason"));
+    const wingOpenAssigneeBefore = (
+      appDb.prepare(`SELECT assignee_staff_id, status FROM comments WHERE id = ?`).get(wingHeldOpen) as {
+        assignee_staff_id: number;
+        status: string;
+      }
+    );
+    setCursor(idOf("eddie"), "eddie");
+    appDb
+      .prepare(
+        `INSERT INTO cs360_assign_state (id, last_staff_id, last_username, version)
+         VALUES (1, ?, 'eddie', 0)
+         ON CONFLICT(id) DO UPDATE SET
+           last_staff_id = excluded.last_staff_id,
+           last_username = excluded.last_username,
+           version = 0`
+      )
+      .run(idOf("eddie"));
+    const skippedWhilePaused = assignMod.pickNextAutoAssignStaffId(wingLiftAt);
+    appDb
+      .prepare(
+        `INSERT INTO cs360_assign_state (id, last_staff_id, last_username, version)
+         VALUES (1, ?, 'eddie', 0)
+         ON CONFLICT(id) DO UPDATE SET
+           last_staff_id = excluded.last_staff_id,
+           last_username = excluded.last_username,
+           version = 0`
+      )
+      .run(idOf("eddie"));
+    const csSkippedWhilePaused = sourceAssignMod.pick360CsPairStaffId(wingLiftAt);
+    check(
+      "Wing 暫停未到期時，公司線同新的 360 CS 都跳過佢",
+      skippedWhilePaused !== idOf("wing") && csSkippedWhilePaused !== idOf("wing"),
+      JSON.stringify({ skippedWhilePaused, csSkippedWhilePaused })
+    );
+    const lifted = slaMod.liftWingReplySlaSuspensionOnce(wingLiftAt);
+    const wingLifted = wingSlaFull();
+    const decAfterLift = slaMod.lateReplyMonthReport("2026-12", wingLiftAt);
+    setCursor(idOf("eddie"), "eddie");
+    const companyAfterLift = assignMod.pickNextAutoAssignStaffId(wingLiftAt);
+    appDb
+      .prepare(
+        `INSERT INTO cs360_assign_state (id, last_staff_id, last_username, version)
+         VALUES (1, ?, 'eddie', 0)
+         ON CONFLICT(id) DO UPDATE SET
+           last_staff_id = excluded.last_staff_id,
+           last_username = excluded.last_username,
+           version = 0`
+      )
+      .run(idOf("eddie"));
+    const csAfterLift = sourceAssignMod.pick360CsPairStaffId(wingLiftAt);
+    check(
+      "Wing 的暫停一次過解除，進行中次數同月報事件保留，其他同事同已派對話唔改",
+      slaMod.WING_SLA_LIFT_ONCE_KEY === "staff_reply_sla_lift_wing_20261223" &&
+        lifted.applied === true &&
+        lifted.staff === 1 &&
+        wingLifted.delay_count === 1 &&
+        wingLifted.suspended_from == null &&
+        wingLifted.suspended_until == null &&
+        Number(wingLifted.n) === 2 &&
+        eventCount(idOf("wing")) === wingMonthEventsBefore + 6 &&
+        (countOfName(decAfterLift, "wing") ?? 0) >= 6 &&
+        eventCount(idOf("eddie")) === eddieEventsHeld &&
+        eventCount(idOf("ken")) === kenEventsHeld &&
+        slaRow(idOf("eddie"))?.delay_count === eddieSlaHeld?.delay_count &&
+        slaRow(idOf("eddie"))?.suspended_until === eddieSlaHeld?.suspended_until &&
+        Number(slaRow(idOf("eddie"))?.n) === Number(eddieSlaHeld?.n) &&
+        slaRow(idOf("ken"))?.delay_count === kenSlaHeld?.delay_count &&
+        slaRow(idOf("ken"))?.suspended_until === kenSlaHeld?.suspended_until &&
+        Number(slaRow(idOf("ken"))?.n) === Number(kenSlaHeld?.n) &&
+        slaRow(idOf("jason"))?.delay_count === jasonSlaHeld?.delay_count &&
+        slaRow(idOf("jason"))?.suspended_until === jasonSlaHeld?.suspended_until &&
+        wingOpenAssigneeBefore.assignee_staff_id === idOf("wing") &&
+        wingOpenAssigneeBefore.status === "open" &&
+        (
+          appDb.prepare(`SELECT assignee_staff_id, status FROM comments WHERE id = ?`).get(wingHeldOpen) as {
+            assignee_staff_id: number;
+            status: string;
+          }
+        ).assignee_staff_id === idOf("wing") &&
+        (
+          appDb.prepare(`SELECT status FROM comments WHERE id = ?`).get(wingHeldDone) as { status: string }
+        ).status === "done" &&
+        companyAfterLift === idOf("wing") &&
+        csAfterLift === idOf("wing") &&
+        assignMod.isAutoAssignExcluded("tony") &&
+        assignMod.isAutoAssignExcluded("benjamin") &&
+        assignMod.isAutoAssignExcluded("vivian") &&
+        assignMod.isAutoAssignExcluded("raymond") &&
+        assignMod.isAutoAssignExcluded("jason"),
+      JSON.stringify({
+        lifted,
+        wing: wingLifted,
+        eddie: slaRow(idOf("eddie")),
+        ken: slaRow(idOf("ken")),
+        companyAfterLift,
+        csAfterLift,
+        wingMonth: countOfName(decAfterLift, "wing"),
+      })
+    );
+    appDb
+      .prepare(
+        `UPDATE reply_sla
+         SET due_at = '2999-01-01 00:00:00'
+         WHERE met_at IS NULL AND delay_recorded_at IS NULL AND skipped_at IS NULL`
+      )
+      .run();
+    const scanAfterLift = slaMod.scanReplySla(wingLiftAt);
+    check(
+      "解除之後檢查器唔會把 Wing 保留低的進行中次數歸零",
+      wingSlaFull().delay_count === 1 &&
+        wingSlaFull().suspended_until == null &&
+        eventCount(idOf("wing")) === wingMonthEventsBefore + 6,
+      JSON.stringify({ scanAfterLift, wing: wingSlaFull() })
+    );
+    appDb
+      .prepare(
+        `UPDATE staff_reply_sla
+         SET delay_count = 1, suspended_from = '2026-12-24 00:00:00', suspended_until = '2999-02-01 00:00:00'
+         WHERE staff_id = ?`
+      )
+      .run(idOf("wing"));
+    const secondLift = slaMod.liftWingReplySlaSuspensionOnce(wingLiftAt);
+    check(
+      "Wing 的暫停解除只跑一次，之後新的暫停唔會被重啟再清走",
+      secondLift.applied === false &&
+        secondLift.staff === 0 &&
+        wingSlaFull().delay_count === 1 &&
+        wingSlaFull().suspended_until === "2999-02-01 00:00:00"
+    );
+    appDb
+      .prepare(
+        `UPDATE staff_reply_sla
+         SET delay_count = 1, suspended_from = NULL, suspended_until = NULL
+         WHERE staff_id = ?`
+      )
+      .run(idOf("wing"));
+    appDb
+      .prepare(
+        `UPDATE reply_sla
+         SET due_at = '2999-01-01 00:00:00'
+         WHERE met_at IS NULL AND delay_recorded_at IS NULL AND skipped_at IS NULL`
+      )
+      .run();
+    const laterLateA = addComment(idOf("wing"), "2026-12-23 02:00:00");
+    const laterLateB = addComment(idOf("wing"), "2026-12-23 02:10:00");
+    appDb
+      .prepare(
+        `INSERT INTO reply_sla (comment_id, inbound_reply_id, inbound_at, count_start_at, due_at, limit_seconds)
+         VALUES (?, NULL, '2026-12-23 02:00:00', '2026-12-23 02:00:00', '2026-12-23 04:00:00', 7200)`
+      )
+      .run(laterLateA);
+    appDb
+      .prepare(
+        `INSERT INTO reply_sla (comment_id, inbound_reply_id, inbound_at, count_start_at, due_at, limit_seconds)
+         VALUES (?, NULL, '2026-12-23 02:10:00', '2026-12-23 02:10:00', '2026-12-23 04:10:00', 7200)`
+      )
+      .run(laterLateB);
+    const laterScanAt = parseStoredTimestamp("2026-12-23 05:00:00", "utc") as Date;
+    const laterScan = slaMod.scanReplySla(laterScanAt);
+    const laterUntil = formatUtcTimestamp(new Date(laterScanAt.getTime() + REPLY_SLA_SUSPEND_MS));
+    const wingAfterLater = wingSlaFull();
+    check(
+      "恢復之後新的逾時仍然計入，保留的 1 次加兩次就再暫停 3 日，次數歸零",
+      laterScan.delays === 2 &&
+        opening(laterLateA)?.delay_recorded_at === formatUtcTimestamp(laterScanAt) &&
+        opening(laterLateB)?.delay_recorded_at === formatUtcTimestamp(laterScanAt) &&
+        wingAfterLater.delay_count === 0 &&
+        wingAfterLater.suspended_until === laterUntil &&
+        Number(wingAfterLater.n) === 3 &&
+        eventCount(idOf("wing")) === wingMonthEventsBefore + 8 &&
+        slaRow(idOf("eddie"))?.delay_count === eddieSlaHeld?.delay_count &&
+        slaRow(idOf("eddie"))?.suspended_until === eddieSlaHeld?.suspended_until &&
+        slaRow(idOf("ken"))?.delay_count === kenSlaHeld?.delay_count &&
+        slaRow(idOf("ken"))?.suspended_until === kenSlaHeld?.suspended_until,
+      JSON.stringify({ laterScan, wing: wingAfterLater, laterUntil })
+    );
+    const thirdLift = slaMod.liftWingReplySlaSuspensionOnce(laterScanAt);
+    check(
+      "之後再暫停都唔會被一次過標記解除",
+      thirdLift.applied === false && wingSlaFull().suspended_until === laterUntil && wingSlaFull().delay_count === 0
     );
 
     const wingReport = await fetch(`${base}/staff/late-report`, { headers: { cookie: wingCookie } });
