@@ -44,6 +44,10 @@ import { formatStaffTimestamp, hktYearMonth, parseStoredTimestamp } from "../tim
  * 2026-12-06 只再清 Benjamin（resetBenjaminReplySlaOnce）：次數、暫停同輪次都歸零，
  * 並且刪走佢喺逾時月報的全部事件。其他同事的事件、次數同暫停唔會改。
  * 佢未記結果的未覆個案由之後第一次檢查重新計，唔會即時補記逾時。已記低的逾時唔會重開。
+ * 2026-12-23 只提早結束 Wing Cheng（liftWingReplySlaSuspensionOnce）而家的暫停：
+ * 清走 suspended_from／suspended_until，保留 delay_count、suspensions_started 同逾時月報事件。
+ * 唔會行 restoreExpiredSuspensions，所以暫停期間已計入的進行中次數唔會被歸零。
+ * 之後再累積 3 次仍然暫停 3 日。唔重計未覆個案，亦唔改已派對話。
  * 2026-11-23 再一次過（applyPause3MonthlyOnce）：仍在生效的 7 日暫停改為由原開始起計 3 日；
  * 已經過咗 3 日或以上就結束暫停並把該人的 delay_count 歸零。標記只跑一次。
  * 每月 1 日 00:00（香港時間）先把全部同事的進行中次數歸零，再做當次檢查。
@@ -536,6 +540,12 @@ export const BENJAMIN_SLA_RESET_ONCE_KEY = "staff_reply_sla_clear_benjamin_20261
 export const BENJAMIN_SLA_REBASELINE_ONCE_KEY = "staff_reply_sla_rebaseline_benjamin_20261206";
 
 /**
+ * 只代表「2026-12-23 提早結束 Wing Cheng 而家的自動派單暫停」。
+ * 唔好改：改 key 會令下次啟動再解除一次，連之後新的暫停都會被清走。
+ */
+export const WING_SLA_LIFT_ONCE_KEY = "staff_reply_sla_lift_wing_20261223";
+
+/**
  * 2026-11-23：把仍在生效的 7 日暫停改成由原開始起計 3 日。
  * 唔好改：改 key 會令下次啟動再縮短一次。
  */
@@ -630,6 +640,41 @@ export function resetBenjaminReplySlaOnce(now = new Date()): StaffSlaResetResult
     if (!benjamin) return { applied: true, staff: 0 };
     const result = db.prepare(STAFF_REPLY_SLA_UPSERT_SQL).run(benjamin.id, 0, null, null, 0, stamp);
     db.prepare(`DELETE FROM staff_reply_sla_events WHERE staff_id = ?`).run(benjamin.id);
+    return { applied: true, staff: result.changes };
+  })();
+}
+
+/**
+ * 只提早結束 Wing Cheng（username=wing）而家的自動派單暫停。
+ * 清走 suspended_from 同 suspended_until，令佢即時回到公司線同新的 360 CS 輪流。
+ * 保留 delay_count、suspensions_started 同 staff_reply_sla_events。
+ * 唔行 restoreExpiredSuspensions：嗰條路徑會喺暫停到期時把進行中次數歸零，
+ * 提早解封如果照做，暫停期間已記低的逾時就唔會計入下一輪。
+ * 唔改密碼、角色、在職、派單次序或留言負責人，亦唔重開已完成。
+ * 唔會喺呢度改 reply_sla 或 reply_sla_epoch，亦唔重計未覆個案。已經到期未覆的仍然照正常記逾時。
+ * 其他同事的次數、暫停同月報事件唔會改。
+ * 標記同更新同一筆交易：失敗會一齊回滾，下次啟動先再試。標記寫入之後唔會再解除，
+ * 之後 Wing 再累積 3 次逾時，仍然暫停 3 日。
+ */
+export function liftWingReplySlaSuspensionOnce(now = new Date()): StaffSlaResetResult {
+  const stamp = formatUtcTimestamp(now);
+  return db.transaction((): StaffSlaResetResult => {
+    const claim = db
+      .prepare(`INSERT INTO app_boot_once (key, applied_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`)
+      .run(WING_SLA_LIFT_ONCE_KEY, stamp);
+    if (claim.changes !== 1) return { applied: false, staff: 0 };
+    const wing = db.prepare(`SELECT id FROM staff WHERE lower(username) = 'wing'`).get() as { id: number } | undefined;
+    if (!wing) return { applied: true, staff: 0 };
+    const result = db
+      .prepare(
+        `UPDATE staff_reply_sla
+         SET suspended_from = NULL,
+             suspended_until = NULL,
+             updated_at = ?
+         WHERE staff_id = ?
+           AND (suspended_from IS NOT NULL OR suspended_until IS NOT NULL)`
+      )
+      .run(stamp, wing.id);
     return { applied: true, staff: result.changes };
   })();
 }
